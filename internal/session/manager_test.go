@@ -174,6 +174,128 @@ func TestAdoptReplacesAndLocksOld(t *testing.T) {
 	}
 }
 
+func TestAdoptSameDBTwiceKeepsUnlocked(t *testing.T) {
+	m := NewManager(time.Minute, time.Now)
+	db := newTestDB(t)
+	m.Adopt("u1", db)
+	m.Adopt("u1", db)
+
+	var got *vault.DB
+	if err := m.WithVault("u1", func(db *vault.DB) error {
+		got = db
+		return nil
+	}); err != nil {
+		t.Fatalf("err = %v, want nil", err)
+	}
+	if got != db {
+		t.Fatalf("got %p, want %p", got, db)
+	}
+}
+
+// TestLockWaitsForInFlightWithVault 确定性验证 Lock 会等待进行中的 WithVault。
+func TestLockWaitsForInFlightWithVault(t *testing.T) {
+	m := NewManager(time.Minute, time.Now)
+	m.Adopt("u1", newTestDB(t))
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	aDone := make(chan error, 1)
+	go func() {
+		aDone <- m.WithVault("u1", func(*vault.DB) error {
+			close(started)
+			<-release
+			return nil
+		})
+	}()
+	<-started
+
+	bDone := make(chan struct{})
+	go func() {
+		m.Lock("u1")
+		close(bDone)
+	}()
+
+	select {
+	case <-bDone:
+		t.Fatal("Lock returned while WithVault in flight")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(release)
+	if err := <-aDone; err != nil {
+		t.Fatalf("WithVault err = %v", err)
+	}
+	select {
+	case <-bDone:
+	case <-time.After(time.Second):
+		t.Fatal("Lock did not return after WithVault finished")
+	}
+	if err := m.WithVault("u1", func(*vault.DB) error { return nil }); err != ErrLocked {
+		t.Fatalf("err = %v, want ErrLocked", err)
+	}
+}
+
+// TestAdoptWaitsForInFlightWithVault 确定性验证替换会话会等待进行中的 WithVault，
+// 随后锁定旧 DB。
+func TestAdoptWaitsForInFlightWithVault(t *testing.T) {
+	m := NewManager(time.Minute, time.Now)
+	oldDB := newTestDB(t)
+	m.Adopt("u1", oldDB)
+	newDB := newTestDB(t)
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	aDone := make(chan error, 1)
+	var usedDB *vault.DB
+	go func() {
+		aDone <- m.WithVault("u1", func(db *vault.DB) error {
+			usedDB = db
+			close(started)
+			<-release
+			return nil
+		})
+	}()
+	<-started
+
+	adoptDone := make(chan struct{})
+	go func() {
+		m.Adopt("u1", newDB)
+		close(adoptDone)
+	}()
+
+	select {
+	case <-adoptDone:
+		t.Fatal("Adopt returned while WithVault in flight")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(release)
+	if err := <-aDone; err != nil {
+		t.Fatalf("WithVault err = %v", err)
+	}
+	if usedDB != oldDB {
+		t.Fatalf("WithVault used %p, want old %p", usedDB, oldDB)
+	}
+	select {
+	case <-adoptDone:
+	case <-time.After(time.Second):
+		t.Fatal("Adopt did not return after WithVault finished")
+	}
+	if err := oldDB.Save(); err != vault.ErrLocked {
+		t.Fatalf("old save err = %v, want ErrLocked", err)
+	}
+	var got *vault.DB
+	if err := m.WithVault("u1", func(db *vault.DB) error {
+		got = db
+		return nil
+	}); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if got != newDB {
+		t.Fatalf("got %p, want new %p", got, newDB)
+	}
+}
+
 func TestSweepLocksOnlyIdleUsers(t *testing.T) {
 	now := time.Unix(0, 0)
 	m := NewManager(time.Minute, func() time.Time { return now })
