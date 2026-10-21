@@ -102,6 +102,9 @@ func normalizeCreateOptions(opts CreateOptions) (CreateOptions, error) {
 	if opts.MemoryBytes < 8*1024*uint64(opts.Parallelism) {
 		return opts, ErrInvalidKDFParams
 	}
+	if opts.MemoryBytes > 1<<32-1 {
+		return opts, ErrInvalidKDFParams
+	}
 	return opts, nil
 }
 
