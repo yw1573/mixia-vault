@@ -238,7 +238,11 @@ func TestWriteRejectsMismatchedCSRF(t *testing.T) {
 }
 
 func TestWriteAcceptsMatchingCSRF(t *testing.T) {
-	h := newCSRFTestServer()
+	var reached bool
+	h := chain(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reached = true
+		w.WriteHeader(http.StatusNoContent)
+	}), identityMiddleware(true), csrfMiddleware(config.Config{}))
 	token := validToken()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/vault/lock", nil)
 	req.RemoteAddr = "127.0.0.1:1234"
@@ -247,11 +251,8 @@ func TestWriteAcceptsMatchingCSRF(t *testing.T) {
 	req.Header.Set("X-CSRF-Token", token)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code == http.StatusForbidden {
-		t.Fatalf("csrf blocked matching token: %s", rec.Body.String())
-	}
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404 until route exists", rec.Code)
+	if rec.Code != http.StatusNoContent || !reached {
+		t.Fatalf("status = %d, reached = %v, body = %s", rec.Code, reached, rec.Body.String())
 	}
 }
 

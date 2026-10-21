@@ -12,6 +12,7 @@ import (
 
 	"github.com/yw1573/mixia-vault/internal/config"
 	"github.com/yw1573/mixia-vault/internal/httpapi"
+	"github.com/yw1573/mixia-vault/internal/session"
 )
 
 func main() {
@@ -32,17 +33,22 @@ func run(ctx context.Context) int {
 }
 
 func runServer(ctx context.Context, cfg config.Config) error {
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, os.Interrupt)
+	defer stop()
+
+	s := httpapi.New(cfg)
+	mgr := session.NewManager(cfg.IdleTimeout, time.Now)
+	s.SetSessionManager(mgr)
+	go mgr.Start(ctx)
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.New(cfg).Handler(),
+		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-
-	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, os.Interrupt)
-	defer stop()
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()
