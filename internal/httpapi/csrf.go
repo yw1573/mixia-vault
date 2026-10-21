@@ -2,15 +2,13 @@ package httpapi
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/hex"
 	"net/http"
 	"os"
-	"path/filepath"
 
 	"github.com/yw1573/mixia-vault/internal/config"
+	"github.com/yw1573/mixia-vault/internal/users"
 )
 
 const csrfCookieName = "mixia_csrf"
@@ -65,14 +63,12 @@ func issueCSRF(w http.ResponseWriter, r *http.Request, cfg config.Config) string
 	return token
 }
 
-// vaultFileExists 按 dataDir/users/<sha256(uid)>/vault.kdbx 推导库文件并检查存在性。
-// users 包尚未引入，Task 5 落地后改为调用 users.VaultPath。
+// vaultFileExists 按 users.VaultPath 推导库文件并检查存在性。
 func vaultFileExists(dataDir, uid string) bool {
-	if uid == "" {
+	path, err := users.VaultPath(dataDir, uid)
+	if err != nil {
 		return false
 	}
-	sum := sha256.Sum256([]byte(uid))
-	path := filepath.Join(dataDir, "users", hex.EncodeToString(sum[:]), "vault.kdbx")
-	_, err := os.Stat(path)
+	_, err = os.Stat(path)
 	return err == nil
 }
