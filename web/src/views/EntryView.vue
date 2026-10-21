@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
 import { useVaultStore, type EntryDetail } from '../stores/vault'
 import EntryForm from '../components/EntryForm.vue'
 
@@ -26,7 +26,14 @@ async function save(payload: Record<string, unknown>) {
     if (isNew) await store.createEntry(payload)
     else await store.updateEntry(String(route.params.uuid), payload)
     router.push('/vault')
-  } catch (e: any) { error.value = e.message }
+  } catch (e: any) {
+    if (e instanceof ApiError && e.status === 423) {
+      error.value = '密码库已锁定'
+      router.push('/unlock')
+      return
+    }
+    error.value = e.message
+  }
 }
 
 async function remove() {
@@ -34,7 +41,14 @@ async function remove() {
   try {
     await store.deleteEntry(String(route.params.uuid))
     router.push('/vault')
-  } catch (e: any) { error.value = e.message }
+  } catch (e: any) {
+    if (e instanceof ApiError && e.status === 423) {
+      error.value = '密码库已锁定'
+      router.push('/unlock')
+      return
+    }
+    error.value = e.message
+  }
 }
 </script>
 
