@@ -1,0 +1,639 @@
+# mixia-vault 技术设计
+
+- 状态：待评审
+- 日期：2026-10-21
+- 需求依据：`docs/SRC.md`（V0.01-r1）
+- 目标版本：V0.01 MVP
+
+## 1. 背景与目标
+
+mixia-vault（密匣）是上架绿联应用中心的 NAS 原生密码管理器。V0.01 要在一个 `.upk` 内交付 Go 后端与 Vue 前端，实现：
+
+- 多用户、各自独立的 KDBX 密码库；
+- KeePass 兼容的创建、打开、保存、锁定；
+- 分组与条目 CRUD、搜索、密码生成；
+- 原子备份、导出加密库；
+- 与绿联系统登录、网关代理、PC 客户端兼容。
+
+### 非目标（V0.01 明确不做）
+
+云同步、WebDAV、密钥文件、YubiKey、数据库共享、附件、自动填充、独立桌面程序、CLI/TUI、移动端与 TV 端、审计日志、多版本备份链。
+
+## 2. 产品形态与运行约束
+
+| 项目 | 约束 |
+|---|---|
+| 交付物 | 每个架构一个 `.upk`（amd64、arm64），内含 Go 可执行文件与 Web 前端 |
+| 后端 | Linux 可执行文件，位于 `rootfs_{amd64,arm64}/bin/` |
+| 前端 | 构建产物位于 `rootfs_common/www/`，`inner` 模式下由系统 Web 服务器托管 |
+| 访问入口 | 浏览器中的 UGOS Pro 桌面、绿联云 PC 客户端（Windows/macOS/鸿蒙 PC） |
+| 身份 | 系统网关注入 `Ugreen-User-ID` / `Ugreen-User-Name` / `Ugreen-User-Type`；前端用 `getThirdToken` 取 `Ugreen-Ttk` |
+| 端口 | 固定 `31573`，系统启动时探测；停止时发 `SIGTERM`，10 秒后 `SIGKILL` |
+| 工作目录 | 系统将进程工作目录设为应用 `data` 目录 |
+| 可写目录 | `UGAPP_DATA_DIR`、`UGAPP_LOG_DIR`、`UGAPP_CACHE_DIR`；安装目录只读 |
+
+## 3. 架构总览
+
+```
+浏览器 / 绿联云 PC 客户端
+        │  UGOS 网关：getThirdToken → Ugreen-Ttk
+        │  鉴权通过后注入 Ugreen-User-* 请求头
+        ▼
+系统 Web 服务器 ──> rootfs_common/www（Vue SPA）
+系统网关 /api/v1/* ──> Go 后端 127.0.0.1:31573
+                         │
+                         ├─ httpapi：身份、CSRF、限速、响应头
+                         ├─ session：每用户解锁态、空闲锁定、串行化
+                         ├─ vault：gokeepasslib 封装、原子保存
+                         ├─ users：用户目录与路径校验
+                         └─ secure：敏感字节覆写、日志脱敏
+                                   │
+                                   ▼
+                UGAPP_DATA_DIR/users/<sha256(uid)>/
+                  ├─ vault.kdbx
+                  └─ vault.kdbx.bak
+```
+
+### 3.1 进程模型
+
+- 单进程、多用户共享。
+- 每个用户一份内存中的解锁库；同一用户的所有会话共享同一份状态。
+- 进程启动时不做全量扫描，按请求惰性加载用户目录。
+- `SIGTERM` 时停止接收新请求，锁定所有用户，10 秒内退出。
+
+## 4. 技术选型
+
+| 领域 | 选择 | 理由 |
+|---|---|---|
+| 语言 | Go 1.23+ | 官方支持的原生应用语言；单一静态二进制，便于交叉编译 |
+| HTTP | 标准库 `net/http`（Go 1.22+ 路由模式） | 需求简单，避免引入框架 |
+| KDBX | `github.com/tobischo/gokeepasslib/v3` v3.7.0 | 纯 Go 读写 KDBX 4.0/4.1，支持 Argon2d、AES-256/ChaCha20；**不支持 Argon2id** |
+| 日志 | 标准库 `log/slog` | 结构化、易脱敏 |
+| UUID | KDBX 内建 `[16]byte` + `crypto/rand` | 不额外引入依赖 |
+| 前端 | Vue 3 + Vite + TypeScript | 官方示例支持；表单/列表类界面效率高 |
+| 路由 | Vue Router，hash 模式，`base: './'` | 规避网关子路径与刷新重写问题 |
+| 状态 | Pinia | 只保存在内存，不做持久化 |
+| 测试 | Go `testing`、Vitest、Playwright | 单元/集成/E2E 分层 |
+
+不引入 `chacha20poly1305`：KDBX4 的 ChaCha20 是流加密，完整性由 HMAC-SHA256 分块提供，不是 AEAD；Argon2 由 gokeepasslib 封装。
+
+V0.01 仅承诺 Argon2d。打开使用 Argon2id 的库时，必须在派生前识别 KDF UUID 并返回 `E_UNSUPPORTED_KDF`，不得误报“主密码错误”。Argon2id 放到 V0.02，通过扩展 gokeepasslib 或替换实现支持。
+
+## 5. 模块与目录
+
+```
+cmd/mixiavault/           入口、参数、信号处理
+internal/httpapi/         路由、中间件、handler、DTO
+internal/session/         解锁态注册表、空闲锁定、每用户互斥
+internal/vault/           VaultService 接口、gokeepasslib 适配、原子保存
+internal/users/           uid 哈希、目录创建、路径校验
+internal/secure/          敏感 []byte 覆写、日志脱敏、密码生成
+web/                      Vue 3 + Vite + TypeScript
+rootfs_amd64/bin/         交叉编译后端
+rootfs_arm64/bin/
+rootfs_common/www/        前端构建产物
+```
+
+### 5.1 `cmd/mixiavault`
+
+- 参数：`--port`（默认 31573）、`--dev-insecure-headers`（仅本地开发）。
+- 从环境变量读取 `UGAPP_DATA_DIR`、`UGAPP_LOG_DIR`、`UGAPP_CACHE_DIR`、`IDLE_TIMEOUT_SECONDS`。
+- 监听地址固定 `127.0.0.1`；`--dev-insecure-headers` 也不改变监听地址。
+- HTTP 服务设置 `ReadHeaderTimeout`、`ReadTimeout`、`WriteTimeout`、`IdleTimeout`；每个请求生成 request ID 并写入日志。
+- 处理 `SIGTERM`/`SIGINT`：调用 `session.Manager.LockAll()`，关闭 HTTP 服务；最多等待 9 秒，KDF/保存不可中断时强制退出。保存使用原子写，不会留下半写文件。
+
+### 5.2 `internal/httpapi`
+
+- 中间件顺序：panic 恢复 → 请求体上限 → 身份解析 → 来源校验 → CSRF → 限速 → 处理。
+- 身份解析：
+  - 非开发模式：要求 `RemoteAddr` 为回环地址；`Ugreen-User-ID` 必须恰好出现一次且非空；`Ugreen-Ttk` 是否保留由真机验证决定，保留时校验非空；
+  - 身份头出现多次、或带客户端伪造痕迹时直接 403（fail closed）；
+  - 开发模式：允许通过 `X-Debug-User-ID` 指定用户，仅回环可用。
+- 统一错误响应：`{"error":{"code":"E_VAULT_LOCKED","message":"..."}}`。
+- 所有 API 响应带 `Cache-Control: no-store`。
+
+### 5.3 `internal/session`
+
+```go
+type UserVault struct {
+    mu           sync.Mutex
+    db           *vault.DB
+    lastActivity time.Time
+    unlockedAt   time.Time
+}
+```
+
+- `map[string]*UserVault`，键为 `Ugreen-User-ID`；注册表本身用 `sync.RWMutex` 保护。
+- 所有库操作在该用户互斥锁内执行；读操作同样加锁，因为 gokeepasslib 不是并发安全的。
+- `lastActivity` 只在持有该用户锁时读写；只有用户操作（解锁、CRUD、导出）刷新，`/context` 轮询不刷新。
+- 后台 goroutine 每 30 秒检查一次空闲超时；超时调用 `Lock(userID)`。
+- `Lock`：尽力覆写敏感字节、丢弃 `*vault.DB`、记录锁定时间。
+- 同一用户多会话共享同一 `UserVault`，因此锁定对所有会话同时生效。
+
+### 5.4 `internal/vault`
+
+定义接口，隔离 HTTP 与 KDBX 细节：
+
+```go
+type Baseline struct {
+    Size   int64
+    SHA256 [32]byte
+}
+
+type Service interface {
+    Create(path string, password []byte, opts CreateOptions) (*DB, error)
+    Open(path string, password []byte) (*DB, error)
+    Import(path string, r io.Reader) error
+    Save(path string, db *DB, expected Baseline) error
+    Export(path string, w io.Writer) error
+    Lock(db *DB)
+    Groups(db *DB) ([]Group, error)
+    CreateGroup(db *DB, g GroupInput) (Group, error)
+    UpdateGroup(db *DB, uuid string, g GroupPatch) (Group, error)
+    DeleteGroup(db *DB, uuid string) error
+    ListEntries(db *DB, q Query) ([]EntrySummary, error)
+    GetEntry(db *DB, uuid string) (EntryDetail, error)
+    CreateEntry(db *DB, e EntryInput) (EntryDetail, error)
+    UpdateEntry(db *DB, uuid string, e EntryPatch) (EntryDetail, error)
+    DeleteEntry(db *DB, uuid string) error
+}
+```
+
+KDBX 实现要点：
+
+- 创建：`WithDatabaseKDBXVersion40()`；设置 Argon2d 参数与 AES-256；自动创建根分组。
+- 打开：由库自动识别 KDBX 版本与算法；读取后调用 `UnlockProtectedEntries()`；失败分类映射为错误码。
+- 保存：`LockProtectedEntries()` → `NewEncoder(w).Encode(db)`。
+- 保存前执行兼容性检查，见 10.3。
+- 不在本层做 HTTP 错误处理；返回可判定的领域错误。
+
+### 5.5 `internal/users`
+
+- `PathFor(dataDir, uid) = dataDir/users/<sha256(uid) hex>/vault.kdbx`。
+- 用户 ID 只来自网关头；客户端不能传入路径片段。
+- 目录权限 `0700`，文件权限 `0600`；不存在时按需创建。
+- 任何 `..`、分隔符、绝对路径都不参与拼接。
+
+### 5.6 `internal/secure`
+
+- `Zero(b []byte)`：覆写后置空。
+- `Generator`：`crypto/rand`，长度 8~128，至少一个选中字符类，支持排除易混淆字符。
+- 日志脱敏助手：只允许白名单字段，禁止直接打印 DTO 或请求体。
+
+## 6. 数据模型
+
+### 6.1 用户与存储
+
+| 项 | 值 |
+|---|---|
+| 路径 | `UGAPP_DATA_DIR/users/<sha256(Ugreen-User-ID)>/vault.kdbx` |
+| 备份 | 同目录 `vault.kdbx.bak` |
+| 临时文件 | 同目录 `.vault.kdbx.tmp-<random>` |
+| 权限 | 目录 0700，文件 0600 |
+| 多库 | V0.01 每个用户仅一个库 |
+
+### 6.2 API DTO
+
+```go
+type Group struct {
+    UUID       string `json:"uuid"`
+    Name       string `json:"name"`
+    ParentUUID string `json:"parentUuid,omitempty"`
+    Notes      string `json:"notes,omitempty"`
+    IconID     int    `json:"iconId"`
+    CreatedAt  string `json:"createdAt"`
+    ModifiedAt string `json:"modifiedAt"`
+}
+
+type EntrySummary struct {
+    UUID         string `json:"uuid"`
+    Title        string `json:"title"`
+    Username     string `json:"username"`
+    URL          string `json:"url"`
+    GroupUUID    string `json:"groupUuid"`
+    CreatedAt    string `json:"createdAt"`
+    ModifiedAt   string `json:"modifiedAt"`
+    LastAccessed string `json:"lastAccessedAt,omitempty"`
+}
+
+type EntryDetail struct {
+    EntrySummary
+    Password string `json:"password"`
+    Notes    string `json:"notes"`
+}
+```
+
+- 列表接口只返回 `EntrySummary`，绝不包含密码或备注。
+- 时间统一 RFC3339，UTC。
+- UUID 以 32 位十六进制字符串表示。
+
+## 7. API 契约
+
+下表路径均相对于 `/api/v1`（实际为 `/api/v1/...`）。除 `/health` 外均要求网关注入身份。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/health` | 存活检查，返回 `{"status":"ok"}` |
+| GET | `/context` | 返回用户、库状态、CSRF 令牌、空闲超时；同时下发 CSRF Cookie |
+| POST | `/vault/create` | 创建当前用户的库 |
+| POST | `/vault/unlock` | 解锁当前用户的库 |
+| POST | `/vault/lock` | 锁定当前用户的库 |
+| POST | `/vault/export` | 下载当前用户的加密库备份 |
+| POST | `/vault/import` | 导入用户已有的 `.kdbx`（首次或显式替换） |
+| GET | `/groups` | 分组树 |
+| POST | `/groups` | 创建分组 |
+| PATCH | `/groups/{uuid}` | 重命名/修改备注 |
+| DELETE | `/groups/{uuid}` | 删除分组及其子节点、条目；返回实际删除的分组/条目数量 |
+| GET | `/entries?query=&groupUuid=&page=&pageSize=` | 条目摘要列表，不含密码 |
+| POST | `/entries` | 创建条目 |
+| GET | `/entries/{uuid}` | 条目详情，含密码 |
+| PATCH | `/entries/{uuid}` | 修改条目 |
+| DELETE | `/entries/{uuid}` | 删除条目 |
+| POST | `/password/generate` | 生成密码，不落日志 |
+
+### 7.1 通用约定
+
+- 请求/响应 `Content-Type: application/json; charset=utf-8`。
+- 请求体上限 1 MiB；超过返回 413。
+- 写操作必须带 `X-CSRF-Token`，值与 `mixia_csrf` Cookie 一致。
+- 分页参数：`page` 从 1 开始，`pageSize` 默认 100、最大 500。
+- 错误响应：
+
+```json
+{"error":{"code":"E_VAULT_LOCKED","message":"密码库已锁定"}}
+```
+
+### 7.2 关键请求
+
+创建：
+
+```json
+{
+  "masterPassword": "……",
+  "kdbxVersion": "4.0",
+  "cipher": "aes256",
+  "kdfParams": {
+    "iterations": 3,
+    "memoryMiB": 64,
+    "parallelism": 2
+  }
+}
+```
+
+- `kdbxVersion` 可选，默认 `4.0`；允许 `4.1`。
+- KDF 固定 Argon2d；`kdfParams` 可选，服务端夹紧：迭代 2–10（默认 3）、内存 64–256 MiB（默认 64）、并行度 1–4（默认 2）。
+- `cipher` 可选，默认 `aes256`；允许 `chacha20`。
+- 主密码最少 8 个字符；后端不记录、不回显。
+- 同时解锁数超过 2 时排队，避免 Argon2 内存叠加导致 OOM。
+
+解锁：
+
+```json
+{"masterPassword": "……"}
+```
+
+生成密码：
+
+```json
+{
+  "length": 20,
+  "lower": true,
+  "upper": true,
+  "digits": true,
+  "symbols": true,
+  "excludeAmbiguous": false,
+  "avoidRepeats": false
+}
+```
+
+### 7.3 错误码
+
+| 错误码 | HTTP | 含义 |
+|---|---|---|
+| `E_AUTH_REQUIRED` | 401 | 缺少网关身份头 |
+| `E_FORBIDDEN` | 403 | 非回环来源或身份不可信 |
+| `E_CSRF` | 403 | CSRF 校验失败 |
+| `E_INVALID_PASSWORD` | 401 | 主密码错误 |
+| `E_VAULT_NOT_FOUND` | 404 | 当前用户尚未建库 |
+| `E_VAULT_EXISTS` | 409 | 已存在库，重复创建 |
+| `E_VAULT_LOCKED` | 423 | 库未解锁 |
+| `E_CONFLICT` | 409 | 库文件在解锁后被外部修改 |
+| `E_FILE_CORRUPT` | 422 | KDBX 文件损坏或格式不支持 |
+| `E_UNSUPPORTED_KDF` | 422 | 库使用了 V0.01 不支持的 KDF（如 Argon2id） |
+| `E_UNSUPPORTED_CONTENT` | 422 | 库含 V0.01 无法安全保留的内容 |
+| `E_VALIDATION` | 400 | 参数校验失败 |
+| `E_RATE_LIMITED` | 429 | 解锁尝试过多 |
+| `E_SAVE_FAILED` | 500 | 保存失败 |
+| `E_INTERNAL` | 500 | 未分类内部错误 |
+
+## 8. 关键流程
+
+### 8.1 首次进入
+
+1. 前端加载后调用 `GET /context`。
+2. 若 `vault.exists=false`，进入建库/导入页。
+3. 用户可新建库（`POST /vault/create`），或上传已有 `.kdbx`（`POST /vault/import`）后解锁。
+4. 后端：创建用户目录 → 创建 KDBX 4.0/Argon2d/AES-256 → 原子落盘 → 解密态放入 `session.Manager`。
+5. 前端进入库页面。
+
+### 8.2 解锁与锁定
+
+- 解锁：`POST /vault/unlock`；成功后放入会话注册表，更新 `lastActivity`。
+- 失败：按用户累计失败次数，指数退避；成功清零。
+- 锁定：`POST /vault/lock`；覆写敏感字节，丢弃解密态。
+- 空闲：后台每 30 秒检查，超过 `IDLE_TIMEOUT_SECONDS`（默认 600）自动锁定。
+- 前端收到 423 时跳转解锁页。
+
+### 8.3 条目 CRUD 与保存
+
+1. 请求进入后取当前用户的 `UserVault`，加互斥锁。
+2. 在内存库上执行变更。
+3. 保存：备份旧库 → 写临时文件 → `fsync` → `rename` → `fsync` 目录。
+4. 成功后更新 `modifiedAt` 与 `lastActivity`；失败则回滚内存变更并返回 `E_SAVE_FAILED`。
+5. 保存前计算文件 SHA-256，与最近一次打开/保存后记录的 Baseline 比对；不一致返回 `E_CONFLICT`，保留内存态供用户导出，并要求重新解锁，避免覆盖手工替换的文件。
+6. 保存成功后刷新 Baseline。
+
+回滚策略：修改前对目标节点做快照（分组/条目少量字段），失败时恢复；不允许出现“磁盘写失败但内存已改”的状态。
+
+文件锁：假设系统只运行一个后端实例；保存时对同目录的 `vault.lock` 单独加 `flock`，避免 `rename` 替换 inode 导致锁失效，防止意外多实例并发写入。
+
+### 8.4 同一用户多端
+
+- 浏览器与 PC 客户端共享同一 `UserVault`，因此看到同一份数据。
+- 任一端的锁定、空闲锁定对其余端立即生效（下一次请求返回 423）。
+- 写操作串行化，不存在并发覆盖。
+- 前端每 30 秒或在窗口重新可见时刷新 `/context`，同步锁定状态。
+
+### 8.5 备份导出
+
+- `POST /vault/export`：要求解锁且通过 CSRF。
+- 直接读取并返回磁盘上的 `vault.kdbx` 原始字节流（不是重新编码），`Content-Disposition: attachment`。
+- 导入：`POST /vault/import` 接收原始 KDBX 字节（上限 64 MiB），先校验魔数、版本与 KDF，再原子落盘；已存在库时必须显式 `replace=true`，后端先把旧库原子备份为 `.bak`，UI 提示用户先下载导出。
+- 文件名 `vault-<UTC 时间戳>.kdbx`；响应 `no-store`。
+- UI 同时提示：卸载应用可能删除 `@appdata`，请先导出。
+- V0.01 不提供自动恢复流程；`.bak` 仅供用户在库损坏时手工替换（先停止应用、保留原件、重命名替换）。
+
+### 8.6 保存的原子性
+
+```
+1. 若 vault.kdbx 存在：
+   a. 复制到 .bak.tmp
+   b. fsync(.bak.tmp)
+   c. rename(.bak.tmp, vault.kdbx.bak)
+   d. fsync(目录)
+2. 新内容写入 .vault.kdbx.tmp-<random>
+3. fsync(临时文件)
+4. rename(临时文件, vault.kdbx)：rename 成功即视为提交完成
+5. fsync(目录)；若失败仅记录告警，不回滚内存态
+```
+
+rename 之前任一步失败：删除临时文件，保留原文件与旧 bak，返回错误。rename 之后不再回滚，避免磁盘与内存分叉。
+
+## 9. 安全设计
+
+### 9.1 身份信任模型
+
+- 后端只监听 `127.0.0.1`，拒绝非回环来源。
+- 只接受 `Ugreen-User-ID` 等网关头上报的身份；`Ugreen-User-ID` 必须恰好出现一次，重复头直接拒绝；`Ugreen-Ttk` 的存在性按真机验证结果决定是否强制。
+- 真机必须验证网关会剥离或覆盖客户端同名头；若不会，本方案不成立，需改用网关签名或令牌绑定身份。
+- 不读取客户端自定义用户字段。
+- 开发模式通过显式 `--dev-insecure-headers` 开启，仅用于本机联调，不进入发布产物配置。
+- **待真机验证**：系统网关是否从回环地址转发；若不成立，需改为网关共享令牌或签名方案。
+
+### 9.2 CSRF 与会话
+
+- `/context` 生成 32 字节随机 CSRF 令牌，写入 `mixia_csrf` Cookie（`Secure`、`SameSite=Strict`、`Path=/`，允许 JS 读取），并在响应体返回。
+- Cookie 已存在且格式合法时复用，不每次轮换，避免多个标签页互相失效。
+- 所有非 GET 请求必须带 `X-CSRF-Token`，与 Cookie 双提交比对。
+- 前端收到 `E_CSRF` 时重新拉取 `/context` 并重试一次，处理多标签页令牌过期。
+- 身份不依赖自有 Cookie，完全来自网关；因此 CSRF 令牌只用于阻止跨站写入。本设计不使用自有会话 Cookie；若后续引入，必须设置 `HttpOnly`。
+- `Secure` 由 `COOKIE_SECURE` 控制（默认 true）；若真机确认 UGOS 走 HTTP，需显式关闭并在部署文档说明。
+- `/context` 轮询不刷新 `lastActivity`，避免空闲锁定永不触发。
+
+### 9.3 解锁限速
+
+- 按 `Ugreen-User-ID` 维护失败计数与 `nextAllowedAt`。
+- 连续失败 5 次后开始退避：1s、2s、4s、8s……上限 60s。
+- 超过限制返回 429 与 `Retry-After`。
+- 成功解锁清零；进程重启后计数重置（可接受）。
+
+### 9.4 日志
+
+允许字段：事件名、用户 ID 的哈希前缀、条目/分组 UUID、耗时、错误码。
+禁止字段：主密码、密码、备注、KDBX 密钥、KDF 输出、请求/响应体、文件内容。
+- 使用 `slog` 封装，禁止直接 `fmt.Printf` 输出业务对象。
+- 标准输出由系统写入 `UGAPP_LOG_DIR/{appid}.log`；应用自行按大小轮转，保留有限份数。
+
+### 9.5 内存边界
+
+- 主密码在 handler 中转为 `[]byte`，使用后 `secure.Zero`。
+- 不把主密码存入 `session.UserVault`。
+- Go 的 GC、字符串不可变、HTTP/JSON 缓冲、socket、swap、core dump 均可能留下副本；文档与 UI 明确“尽力而为，不承诺绝对无残留”。
+- 锁定/关闭时对自有 `[]byte` 覆写；gokeepasslib 内部持有的密钥由其生命周期管理，不承诺完全清零。
+- gokeepasslib 在 `Credentials.Passphrase` 中保留 `sha256(主密码)`，保存时需要它。该值是预哈希而非明文，但进程 dump 后可低成本校验候选密码；锁定/关闭时必须清零并丢弃 DB，文档安全边界需写明这一点。
+
+### 9.6 输入与路径
+
+- 所有 `uuid` 必须是 32 位十六进制。
+- 标题、用户名、网址、备注限制长度（例如标题/用户名/网址各 1024，备注 64 KiB）。
+- 用户 ID 只参与 SHA-256，不直接拼接路径。
+- KDBX 解析错误统一映射，不向客户端返回堆栈。
+
+### 9.7 响应头与页面头
+
+API 响应由后端设置：
+
+```text
+Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'self'
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+Cache-Control: no-store
+```
+
+- `inner` 模式下 `www` 由系统 Web 服务器托管，后端响应头不会作用于页面本身；页面级 CSP 通过 `index.html` 的 `<meta http-equiv="Content-Security-Policy">` 下发。
+- `X-Frame-Options` / `frame-ancestors` 无法通过 meta 设置；必须先真机确认 `inner` 是否为 iframe 承载，再决定是否由系统 Web 服务器或 upk 侧配置。
+- CSP 中的 `style-src 'unsafe-inline'` 在真机验证后尽量移除。
+
+## 10. KDBX 兼容性设计
+
+### 10.1 默认与可选
+
+| 维度 | 默认 | 可选 |
+|---|---|---|
+| KDBX 版本 | 4.0 | 4.1 |
+| KDF | Argon2d | 无（V0.01 不支持 Argon2id） |
+| 内容加密 | AES-256 | ChaCha20 |
+
+- 默认组合面向 KeePass ≥2.35 的最大兼容性。
+- 打开已有库时保持其原有版本与算法，不主动升级。
+- 打开 Argon2id 库时，在 KDF 派生前识别 UUID 并返回 `E_UNSUPPORTED_KDF`，不得落入 AES-KDF 分支误报“主密码错误”。
+- V0.02 再评估 Argon2id 支持（扩展 gokeepasslib 或替换实现）。
+- KDBX3：V0.01 明确提示不支持；V0.02 提供只读。
+
+### 10.2 金样本矩阵
+
+用 KeePass 2.x / KeePassXC 生成并提交测试样本：
+
+- KDBX 4.0 / 4.1
+- Argon2d（V0.01 必测）；Argon2id 样本仅用于验证“明确拒绝”，V0.02 再纳入读写矩阵
+- AES-256 / ChaCha20
+- 含自定义字符串字段、Unicode、历史记录、空分组、大条目
+
+每个样本执行：打开 → 修改一个字段 → 保存 → 重新打开 → 用 KeePassXC CLI 校验。
+CI 中可用 `keepassxc-cli` 做开库与读条目校验。
+
+### 10.3 未建模字段保护
+
+gokeepasslib 会从内部模型重建 XML，存在丢失未建模字段的风险。保存前执行：
+
+1. 历史记录由 gokeepasslib 的 `Entry.Histories` 建模，必须原样保留并纳入 round-trip，不得因存在历史而拒绝保存。
+2. 扫描附件、未知自定义数据等 V0.01 未完整支持的内容；若不能保证原样保留，返回 `E_UNSUPPORTED_CONTENT`，并提示用户先导出备份。
+3. 保存后做 round-trip：重新解析内存输出，比对分组/条目数量、历史条数与关键字段。
+4. 金样本测试中比对保存前后的 XML 结构；任何未预期差异视为失败。
+
+## 11. 前端设计
+
+### 11.1 路由与页面
+
+| 路由 | 页面 |
+|---|---|
+| `/setup` | 首次建库（主密码、确认、KDF 选项折叠） |
+| `/unlock` | 解锁 |
+| `/vault` | 分组树 + 条目列表 + 搜索 |
+| `/vault/entry/:uuid` | 条目详情/编辑 |
+| `/settings` | 显示全局空闲超时（只读）、剪贴板超时、导出备份、锁定 |
+
+使用 hash 路由，`base: './'`，避免网关路径与刷新问题（真机确认）。
+
+- 全局空闲超时通过 `project.yaml` 的 `parameters` 注入环境变量 `IDLE_TIMEOUT_SECONDS`，在 UGOS 应用设置页修改，重启应用后生效；前端设置页只展示，不提供写接口。
+
+### 11.2 状态与请求
+
+- 应用启动时调用 `UGOSCore.init()`，通过 `cloudWindow.useCapacity('getThirdToken')` 取得 `third_token`，后续请求带 `Ugreen-Ttk`。
+- Pinia：`context`（用户、库状态、CSRF）、`vault`（分组、条目、查询条件）。
+- 请求封装：自动带 `X-CSRF-Token`、`Ugreen-Ttk`、`credentials: 'same-origin'`；收到 423 清空内存状态并跳转 `/unlock`。
+- 不把密码、备注、条目内容写入任何持久化存储。
+
+### 11.3 剪贴板
+
+- 使用 `navigator.clipboard.writeText`，必须由用户手势触发。
+- 超时默认 10 秒，可配置 3~60 秒，配置值保存在 `localStorage`（非敏感）；到期后尝试 `readText`，仅当内容仍等于所复制值才清空。
+- 若浏览器拒绝读取剪贴板，无法安全判断，则不覆盖剪贴板，并在 UI 提示用户手动清除。
+- 锁定/离开页面时尽力清空；关闭页面后无法保证，UI 明确说明。
+
+### 11.4 密码展示与生成
+
+- 列表不显示密码；详情页默认掩码，点击“显示”才渲染明文。
+- 明文展示 30 秒后自动重新掩码（可配置）。
+- 生成器结果可一键填入或复制；不写日志、不进 URL。
+
+## 12. 测试策略
+
+### 12.1 单元测试
+
+- `users`：路径映射、非法用户 ID、目录权限。
+- `secure`：清零、生成器字符集与每类至少一个、长度边界。
+- `vault`：创建参数、错误密码、损坏文件、原子保存失败注入。
+- `session`：同用户共享、注册表并发、空闲锁定、限速；使用 `-race` 运行。
+
+### 12.2 集成测试
+
+- 临时数据目录下走完整 HTTP 流程：context → create → unlock → CRUD → lock → unlock。
+- 多用户隔离：两个 uid 的库互不可见。
+- 并发保存：同一用户并发 PATCH，最终状态一致且无损坏。
+- 原子性：在 rename 前注入失败，原文件与 bak 均可用。
+- 错误映射：错误密码、缺失库、损坏文件、超大请求体、Argon2id 库返回 `E_UNSUPPORTED_KDF`。
+- 导入：首次导入、替换需显式确认、非法魔数/版本/KDF 被拒绝、导入后原子落盘。
+- 身份：重复 `Ugreen-User-ID` 头被拒绝。
+
+### 12.3 兼容性与 E2E
+
+- 金样本矩阵见 10.2。
+- Playwright：建库 → 新建分组/条目 → 搜索 → 复制 → 锁定 → 解锁。
+- 模拟网关头；PC 客户端真机做一次冒烟。
+
+### 12.4 安全测试
+
+- 日志断言：全流程日志不含密码、备注、KDF 输出。
+- CSRF：无令牌写请求必须 403。
+- 路径穿越：伪造 uid、uuid 不能逃逸用户目录。
+- 限速：连续错误密码触发 429。
+- 响应头：CSP、no-store、nosniff 等存在。
+- 覆盖率 ≥80%。
+
+## 13. 构建与打包
+
+### 13.1 构建
+
+```bash
+# 后端
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o rootfs_amd64/bin/mixiavault ./cmd/mixiavault
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o rootfs_arm64/bin/mixiavault ./cmd/mixiavault
+
+# 前端
+cd web && npm ci && npm run build
+rm -rf ../rootfs_common/www/* && cp -r dist/* ../rootfs_common/www/
+```
+
+- 前端资源使用带哈希的文件名，避免系统 Web 服务器缓存旧版本。
+- 构建时 `base: './'`，所有资源使用相对路径；API 仍走绝对 `/api/v1`。
+
+### 13.2 打包
+
+```bash
+ugcli check
+ugcli pack --arch all --build 1
+```
+
+- 产物：`build_dir/pkgs/upk/{arch}_nasync_com.yw1573.mixiavault_0.1.0.0001.upk`
+- 必须在 Linux 上打包，保留 `0755` 执行位。
+- 图标：256×256 PNG，<100 KB。
+- 版本号建议从 `0.01.0` 调整为 `0.1.0`（`x.y.z` 语义更规范，待确认）。
+- `project.yaml` 同步修正：`allow_add_access_path` 改为 `false`（V0.01 不使用用户目录）；原生二进制目录由 `images/` 改为 `bin/`；健康检查路径为 `/api/v1/health`；保持 `supports: [pc]`、`open_type: inner`、`only_admin: false`（多用户）。
+
+### 13.3 CI
+
+- GitHub Actions，Ubuntu。
+- 步骤：Go 测试 → 前端单测 → 构建双架构 → 前端构建 → `ugcli check` → 打包 → 上传产物。
+- `golangci-lint`、`npm run lint`、`npm run typecheck` 作为质量门。
+
+## 14. 里程碑
+
+| 阶段 | 交付 | 验证 |
+|---|---|---|
+| M0 | 本设计文档、需求修订 | 评审通过 |
+| M1 | Go 服务骨架、身份中间件、健康检查、SIGTERM | `curl` 带模拟头返回 200；`kill -TERM` 10 秒内退出 |
+| M2 | Vault 核心：建库/开库/导入/保存/锁定/备份 | 金样本双向读写通过；导入与 Argon2id 拒绝路径通过 |
+| M3 | 分组/条目/搜索/生成器 API + Vue 页面 | Playwright 全流程通过 |
+| M4 | 安全加固：CSRF、限速、CSP、日志脱敏 | 安全测试通过 |
+| M5 | 双架构打包、256 图标、真机安装 | NAS 冒烟清单全过 |
+| M6 | CI 流水线 | 流水线绿、产物可下载 |
+
+## 15. 风险与待验证
+
+| 风险/未知 | 影响 | 处理 |
+|---|---|---|
+| 网关是否从回环转发 | 决定 9.1 是否成立 | M1 真机验证；不成立则改用网关令牌方案 |
+| `www` 实际访问路径与 base | 前端 404 | M1 真机确认；hash 路由兜底 |
+| gokeepasslib 保存保真度 | 丢字段/附件 | 金样本 + round-trip；必要时升级库或 fork |
+| 卸载删除 `@appdata` | 用户数据丢失 | 导出备份 + UI 强提示 |
+| Go 内存清零边界 | 明文残留 | 尽力覆写 + 文档声明 |
+| 网关不剥离客户端同名身份头 | 身份伪造、越权读库 | M1 真机注入重复头验证；失败则改用网关签名或令牌绑定 |
+| gokeepasslib 不支持 Argon2id | 部分 KeePass 库无法打开 | V0.01 返回 `E_UNSUPPORTED_KDF`；V0.02 扩展实现 |
+| UGOS 使用 HTTP | `Secure` Cookie 被丢弃，写请求全部 403 | `COOKIE_SECURE` 可配置；真机确认协议 |
+| PC 客户端 WebView 差异 | 剪贴板/路由异常 | Playwright + 真机冒烟 |
+| 应用被宿主以 iframe 嵌入 | `frame-ancestors 'none'` / `X-Frame-Options: DENY` 会阻断 | 真机确认打开方式；若为 iframe，改为允许宿主来源 |
+| 应用中心审核要求 | 上架失败 | 提前核对隐私政策、图标、权限、许可链接 |
+
+## 16. 决策记录
+
+| 编号 | 决策 | 理由 |
+|---|---|---|
+| ADR-001 | 产品形态为绿联 NAS 原生应用，Web + PC 客户端共用同一前端 | 官方打包规范与 `open_type: inner` 能力 |
+| ADR-002 | 后端使用 Go | 官方支持编译型后端；单一静态二进制 |
+| ADR-003 | 服务端解密，前端只收发 JSON | 实现量最小，与单一解锁态契合 |
+| ADR-004 | 默认 KDBX 4.0 + Argon2d + AES-256；V0.01 不支持 Argon2id | 兼容性优先；gokeepasslib v3.7.0 仅实现 Argon2d |
+| ADR-005 | 每用户单一解锁态，所有会话共享 | 避免多端覆盖，语义简单 |
+| ADR-006 | 库文件放 `UGAPP_DATA_DIR/users/<hash(uid)>` | 隔离清晰，不依赖用户手动授权目录 |
+| ADR-007 | 不引入独立桌面程序 | PC 客户端只是宿主，复用同一 Web 应用 |
+| ADR-008 | 提供 `/vault/import` 上传已有 `.kdbx` | 满足“打开已有库”，且应用数据目录不对用户可见 |
