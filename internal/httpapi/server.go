@@ -9,16 +9,27 @@ import (
 	"github.com/yw1573/mixia-vault/internal/session"
 )
 
+// maxConcurrentKDF 是进程内同时进行的 KDF 派生上限（设计 §7.2：
+// 超过 2 个并发解锁/create 时排队，避免 Argon2 内存叠加导致 OOM）。
+const maxConcurrentKDF = 2
+
 type Server struct {
 	cfg      config.Config
 	mux      *http.ServeMux
 	status   vaultStatusProvider
 	sessions *session.Manager
 	limiter  *Limiter
+	// kdfSlots 是容量为 maxConcurrentKDF 的 KDF 并发闸门；channel 即排队队列。
+	kdfSlots chan struct{}
 }
 
 func New(cfg config.Config) *Server {
-	s := &Server{cfg: cfg, mux: http.NewServeMux(), limiter: NewLimiter(time.Now)}
+	s := &Server{
+		cfg:      cfg,
+		mux:      http.NewServeMux(),
+		limiter:  NewLimiter(time.Now),
+		kdfSlots: make(chan struct{}, maxConcurrentKDF),
+	}
 	s.mux.HandleFunc("/api/v1/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/v1/context", s.handleContext)
 	s.mux.HandleFunc("POST /api/v1/vault/create", s.handleVaultCreate)

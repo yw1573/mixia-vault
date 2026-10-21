@@ -9,6 +9,9 @@ import (
 	"github.com/yw1573/mixia-vault/internal/vault"
 )
 
+// maxPageSize 是列表分页上限（设计 7.1「最大 500」）。
+const maxPageSize = 500
+
 func atoiDefault(s string, def int) int {
 	if s == "" {
 		return def
@@ -26,7 +29,7 @@ func (s *Server) handleEntriesList(w http.ResponseWriter, r *http.Request) {
 		Text:      r.URL.Query().Get("query"),
 		GroupUUID: r.URL.Query().Get("groupUuid"),
 		Page:      atoiDefault(r.URL.Query().Get("page"), 1),
-		PageSize:  atoiDefault(r.URL.Query().Get("pageSize"), 100),
+		PageSize:  min(atoiDefault(r.URL.Query().Get("pageSize"), 100), maxPageSize),
 	}
 	var list []vault.EntrySummary
 	var total int
@@ -45,7 +48,7 @@ func (s *Server) handleEntryCreate(w http.ResponseWriter, r *http.Request) {
 	u, _ := userFromContext(r.Context())
 	var in vault.EntryInput
 	if err := decodeJSON(r, &in); err != nil {
-		writeError(w, http.StatusBadRequest, "E_VALIDATION", "请求无效")
+		writeDecodeError(w, err)
 		return
 	}
 	if strings.TrimSpace(in.Title) == "" {
@@ -67,7 +70,7 @@ func (s *Server) handleEntryCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeVaultError(w, err)
+		writeSaveError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -88,7 +91,7 @@ func (s *Server) handleEntryUpdate(w http.ResponseWriter, r *http.Request) {
 	u, _ := userFromContext(r.Context())
 	var patch vault.EntryPatch
 	if err := decodeJSON(r, &patch); err != nil {
-		writeError(w, http.StatusBadRequest, "E_VALIDATION", "请求无效")
+		writeDecodeError(w, err)
 		return
 	}
 	if patch.Title != nil && strings.TrimSpace(*patch.Title) == "" {
@@ -110,7 +113,7 @@ func (s *Server) handleEntryUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeVaultError(w, err)
+		writeSaveError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -126,7 +129,7 @@ func (s *Server) handleEntryDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeVaultError(w, err)
+		writeSaveError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

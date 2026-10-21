@@ -3,9 +3,9 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"os"
+	"time"
 	"unicode/utf8"
 
 	"github.com/yw1573/mixia-vault/internal/secure"
@@ -59,37 +59,55 @@ func createOptions(req createRequest) vault.CreateOptions {
 	return opts
 }
 
-// writeVaultError 统一把 vault/session 哨兵错误映射为 API 错误码。
-func writeVaultError(w http.ResponseWriter, err error) {
+// vaultErrorOf 把已知 vault/session 哨兵错误映射为 (status, code, message)。
+func vaultErrorOf(err error) (int, string, string, bool) {
 	switch {
 	case errors.Is(err, session.ErrLocked), errors.Is(err, vault.ErrLocked):
-		writeError(w, http.StatusLocked, "E_VAULT_LOCKED", "密码库已锁定")
+		return http.StatusLocked, "E_VAULT_LOCKED", "密码库已锁定", true
 	case errors.Is(err, vault.ErrUnsupportedKDF):
-		writeError(w, http.StatusUnprocessableEntity, "E_UNSUPPORTED_KDF", "该数据库使用了暂不支持的 KDF")
+		return http.StatusUnprocessableEntity, "E_UNSUPPORTED_KDF", "该数据库使用了暂不支持的 KDF", true
 	case errors.Is(err, vault.ErrUnsupportedContent):
-		writeError(w, http.StatusUnprocessableEntity, "E_UNSUPPORTED_CONTENT", "该数据库包含暂不支持的附件")
+		return http.StatusUnprocessableEntity, "E_UNSUPPORTED_CONTENT", "该数据库包含暂不支持的附件", true
 	case errors.Is(err, vault.ErrInvalidFormat), errors.Is(err, vault.ErrCorrupt):
-		writeError(w, http.StatusUnprocessableEntity, "E_FILE_CORRUPT", "数据库文件无效")
+		return http.StatusUnprocessableEntity, "E_FILE_CORRUPT", "数据库文件无效", true
 	case errors.Is(err, vault.ErrConflict):
-		writeError(w, http.StatusConflict, "E_CONFLICT", "密码库已被外部修改")
+		return http.StatusConflict, "E_CONFLICT", "密码库已被外部修改", true
 	case errors.Is(err, vault.ErrVaultExists):
-		writeError(w, http.StatusConflict, "E_VAULT_EXISTS", "密码库已存在")
+		return http.StatusConflict, "E_VAULT_EXISTS", "密码库已存在", true
 	case errors.Is(err, vault.ErrTooLarge):
-		writeError(w, http.StatusRequestEntityTooLarge, "E_VALIDATION", "文件超过 64 MiB")
+		return http.StatusRequestEntityTooLarge, "E_VALIDATION", "文件超过 64 MiB", true
 	case errors.Is(err, vault.ErrInvalidKDFParams), errors.Is(err, vault.ErrInvalidOption):
-		writeError(w, http.StatusBadRequest, "E_VALIDATION", "创建参数无效")
+		return http.StatusBadRequest, "E_VALIDATION", "创建参数无效", true
 	case errors.Is(err, vault.ErrWrongPassword):
-		writeError(w, http.StatusUnauthorized, "E_INVALID_PASSWORD", "主密码不正确")
-	default:
-		writeError(w, http.StatusInternalServerError, "E_INTERNAL", "内部错误")
+		return http.StatusUnauthorized, "E_INVALID_PASSWORD", "主密码不正确", true
 	}
+	return 0, "", "", false
+}
+
+// writeVaultError 统一把 vault/session 哨兵错误映射为 API 错误码。
+func writeVaultError(w http.ResponseWriter, err error) {
+	if st, code, msg, ok := vaultErrorOf(err); ok {
+		writeError(w, st, code, msg)
+		return
+	}
+	writeError(w, http.StatusInternalServerError, "E_INTERNAL", "内部错误")
+}
+
+// writeSaveError 用于写库（Save）路径：哨兵按表映射，其余失败统一
+// 归类为设计 7.3 的 E_SAVE_FAILED，而不是笼统的 E_INTERNAL。
+func writeSaveError(w http.ResponseWriter, err error) {
+	if st, code, msg, ok := vaultErrorOf(err); ok {
+		writeError(w, st, code, msg)
+		return
+	}
+	writeError(w, http.StatusInternalServerError, "E_SAVE_FAILED", "保存失败")
 }
 
 func (s *Server) handleVaultCreate(w http.ResponseWriter, r *http.Request) {
 	u, _ := userFromContext(r.Context())
 	var req createRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "E_VALIDATION", "请求无效")
+		writeDecodeError(w, err)
 		return
 	}
 	if n := utf8.RuneCountInString(req.MasterPassword); n < minMasterPasswordRunes || n > maxMasterPasswordRunes {
@@ -114,7 +132,10 @@ func (s *Server) handleVaultCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	pw := []byte(req.MasterPassword)
 	defer secure.Zero(pw)
+	// KDF 闸门：进程内同时进行的派生不超过 maxConcurrentKDF，超出者排队（设计 §7.2）。
+	s.kdfSlots <- struct{}{}
 	db, err := vault.Create(path, pw, createOptions(req))
+	<-s.kdfSlots
 	if err != nil {
 		writeVaultError(w, err)
 		return
@@ -127,7 +148,7 @@ func (s *Server) handleVaultUnlock(w http.ResponseWriter, r *http.Request) {
 	u, _ := userFromContext(r.Context())
 	var req createRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "E_VALIDATION", "请求无效")
+		writeDecodeError(w, err)
 		return
 	}
 	if wait, ok := s.limiter.Allow(u.ID); !ok {
@@ -150,7 +171,10 @@ func (s *Server) handleVaultUnlock(w http.ResponseWriter, r *http.Request) {
 	}
 	pw := []byte(req.MasterPassword)
 	defer secure.Zero(pw)
+	// KDF 闸门：进程内同时进行的派生不超过 maxConcurrentKDF，超出者排队（设计 §7.2）。
+	s.kdfSlots <- struct{}{}
 	db, err := vault.Open(path, pw)
+	<-s.kdfSlots
 	if err != nil {
 		// 只有口令错误计入退避；文件损坏/KDF 不支持等结构性错误不消耗尝试次数。
 		if errors.Is(err, vault.ErrWrongPassword) {
@@ -182,7 +206,7 @@ func (s *Server) handleVaultExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", `attachment; filename="vault.kdbx"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+exportFilename(time.Now())+`"`)
 	if err := vault.Export(path, w); err != nil {
 		writeVaultError(w, err)
 	}
@@ -217,8 +241,34 @@ func (s *Server) handleVaultImport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// exportFilename 生成导出文件名 vault-<UTC 时间戳>.kdbx（设计 8.5，RFC3339 紧凑格式）。
+func exportFilename(now time.Time) string {
+	return "vault-" + now.UTC().Format("20060102T150405Z") + ".kdbx"
+}
+
+// errBodyTooLarge 标记请求体超过通用上限，由 writeDecodeError 映射为 413（设计 7.1）。
+var errBodyTooLarge = errors.New("request body too large")
+
+// decodeJSON 解码请求体；体积上限由 bodyLimitMiddleware 的 MaxBytesReader 施加，
+// 这里直接读 r.Body 才能拿到 *http.MaxBytesError（io.LimitReader 会把它吞成 EOF）。
 func decodeJSON(r *http.Request, v any) error {
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	return dec.Decode(v)
+	if err := dec.Decode(v); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			return errBodyTooLarge
+		}
+		return err
+	}
+	return nil
+}
+
+// writeDecodeError 把 decodeJSON 的错误映射为 413（超限）或 400（其余）。
+func writeDecodeError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errBodyTooLarge) {
+		writeError(w, http.StatusRequestEntityTooLarge, "E_VALIDATION", "请求体超过 1 MiB")
+		return
+	}
+	writeError(w, http.StatusBadRequest, "E_VALIDATION", "请求无效")
 }

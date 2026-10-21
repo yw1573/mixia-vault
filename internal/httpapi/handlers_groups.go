@@ -26,7 +26,7 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 	u, _ := userFromContext(r.Context())
 	var in vault.GroupInput
 	if err := decodeJSON(r, &in); err != nil {
-		writeError(w, http.StatusBadRequest, "E_VALIDATION", "请求无效")
+		writeDecodeError(w, err)
 		return
 	}
 	if strings.TrimSpace(in.Name) == "" {
@@ -44,7 +44,7 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeVaultError(w, err)
+		writeSaveError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -54,7 +54,7 @@ func (s *Server) handleGroupUpdate(w http.ResponseWriter, r *http.Request) {
 	u, _ := userFromContext(r.Context())
 	var patch vault.GroupPatch
 	if err := decodeJSON(r, &patch); err != nil {
-		writeError(w, http.StatusBadRequest, "E_VALIDATION", "请求无效")
+		writeDecodeError(w, err)
 		return
 	}
 	if patch.Name != nil && strings.TrimSpace(*patch.Name) == "" {
@@ -72,7 +72,7 @@ func (s *Server) handleGroupUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeVaultError(w, err)
+		writeSaveError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -95,7 +95,7 @@ func (s *Server) handleGroupDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeVaultError(w, err)
+		writeSaveError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"groups": groups, "entries": entries})

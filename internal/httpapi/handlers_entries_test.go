@@ -138,3 +138,24 @@ func TestEntryValidationAndErrors(t *testing.T) {
 		t.Fatalf("patch empty title status=%d", rec.Code)
 	}
 }
+
+// TestEntriesListPageSizeClamped 断言 pageSize 夹紧到 500（设计 7.1）。
+func TestEntriesListPageSizeClamped(t *testing.T) {
+	ts := newTestHTTP(t)
+	token := ts.context(t, "u1")
+	createVault(t, ts, "u1", token)
+
+	rec := ts.do(t, http.MethodGet, "/api/v1/entries?pageSize=1000", nil, "u1", token)
+	if rec.Code != 200 {
+		t.Fatalf("list status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		PageSize int `json:"pageSize"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.PageSize != 500 {
+		t.Fatalf("pageSize = %d, want 500", body.PageSize)
+	}
+}

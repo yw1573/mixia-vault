@@ -40,13 +40,26 @@ technical_support_link:
 i18n:
   en-US:
     name: mixiavault
-    description: Cross-platform local KDBX4 password manager compatible with KeePass with strong memory safety.
+    description: Native KDBX4 password manager for UGNAS (UGOS Pro), opened from the browser desktop or the UNGREEN Cloud PC client, KeePass compatible with strong memory safety.
     author: yw1573
     official: https://github.com/yw1573/mixia-vault
     help: https://github.com/yw1573/mixia-vault
   zh-CN:
     name: 密匣
-    description: 跨平台本地 KDBX4 密码管理器，兼容 KeePass，重视内存安全。
+    description: 绿联 NAS 原生 KDBX4 密码管理器，兼容 KeePass，通过浏览器桌面或绿联云 PC 客户端打开，重视内存安全。
     author: yw1573
     official: https://github.com/yw1573/mixia-vault
     help: https://github.com/yw1573/mixia-vault
+
+# 应用设置页可配置项；代码按 IDLE_TIMEOUT_SECONDS 读取，缺省 600 秒兜底。
+parameters:
+  - key: IDLE_TIMEOUT_SECONDS
+    type: number
+    required: false
+    i18n:
+      zh-CN:
+        name: 空闲自动锁定秒数
+        description: 闲置多少秒后自动锁定密码库，默认 600，修改后重启应用生效。
+      en-US:
+        name: Idle auto-lock seconds
+        description: Seconds of inactivity before the vault auto-locks automatically, default 600, effective after the app restarts.
