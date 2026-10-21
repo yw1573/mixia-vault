@@ -6,7 +6,7 @@
 
 **Architecture:** 单进程 Go HTTP 服务，只监听 `127.0.0.1:31573`；身份来自系统网关注入头；每个用户一份内存解锁态，库文件按用户哈希存放；KDBX 读写由 gokeepasslib 封装，保存采用原子写与 bak 备份。
 
-**Tech Stack:** Go 1.23+、标准库 `net/http`、`gokeepasslib/v3 v3.7.0`、`log/slog`、Go `testing`。
+**Tech Stack:** Go 1.25+、标准库 `net/http`、`gokeepasslib/v3 v3.7.0`、`log/slog`、Go `testing`。
 
 **Spec:** `docs/superpowers/specs/2026-10-21-mixia-vault-design.md`
 
@@ -129,7 +129,7 @@ Expected: FAIL，提示 `undefined: Load`。
 ```go
 module github.com/yw1573/mixia-vault
 
-go 1.23
+go 1.25.0
 
 require github.com/tobischo/gokeepasslib/v3 v3.7.0
 ```

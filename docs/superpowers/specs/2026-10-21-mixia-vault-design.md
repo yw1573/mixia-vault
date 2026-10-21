@@ -65,7 +65,7 @@ mixia-vault（密匣）是上架绿联应用中心的 NAS 原生密码管理器�
 
 | 领域 | 选择 | 理由 |
 |---|---|---|
-| 语言 | Go 1.23+ | 官方支持的原生应用语言；单一静态二进制，便于交叉编译 |
+| 语言 | Go 1.25+ | 官方支持的原生应用语言；单一静态二进制，便于交叉编译；gokeepasslib v3.7.0 要求 Go 1.25.0 |
 | HTTP | 标准库 `net/http`（Go 1.22+ 路由模式） | 需求简单，避免引入框架 |
 | KDBX | `github.com/tobischo/gokeepasslib/v3` v3.7.0 | 纯 Go 读写 KDBX 4.0/4.1，支持 Argon2d、AES-256/ChaCha20；**不支持 Argon2id** |
 | 日志 | 标准库 `log/slog` | 结构化、易脱敏 |
