@@ -81,6 +81,7 @@ var (
 	ErrInvalidOption      = errors.New("invalid create option")
 	ErrLocked             = errors.New("vault locked")
 	ErrNotFound           = errors.New("not found")
+	ErrRootGroup          = errors.New("root group is protected")
 )
 
 // normalizeCreateOptions 校验并填默认值；非法参数不会进入 KDF 计算。

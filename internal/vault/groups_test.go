@@ -3,6 +3,7 @@ package vault
 import (
 	"errors"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -218,6 +219,104 @@ func TestGroupSaveErrorsPropagate(t *testing.T) {
 	if _, _, err := db.DeleteGroup(g.UUID); !errors.Is(err, ErrConflict) {
 		t.Fatalf("delete err = %v", err)
 	}
+}
+
+// tamper 制造外部修改，使后续 Save 返回 ErrConflict。
+func tamper(t *testing.T, db *DB) {
+	t.Helper()
+	if err := os.WriteFile(db.Path(), []byte("external change"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func snapshot(t *testing.T, db *DB) []Group {
+	t.Helper()
+	return db.Groups()
+}
+
+func requireUnchanged(t *testing.T, db *DB, before []Group) {
+	t.Helper()
+	after := db.Groups()
+	if !reflect.DeepEqual(before, after) {
+		t.Fatalf("memory changed after failed save:\nbefore=%+v\nafter=%+v", before, after)
+	}
+}
+
+func TestCreateGroupRollbackOnSaveFailure(t *testing.T) {
+	db := newTestDB(t)
+	parent, err := db.CreateGroup(GroupInput{Name: "Work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, db)
+	tamper(t, db)
+
+	if _, err := db.CreateGroup(GroupInput{Name: "Top"}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("root-level create err = %v", err)
+	}
+	requireUnchanged(t, db, before)
+
+	if _, err := db.CreateGroup(GroupInput{Name: "Nested", ParentUUID: parent.UUID}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("nested create err = %v", err)
+	}
+	requireUnchanged(t, db, before)
+}
+
+func TestUpdateGroupRollbackOnSaveFailure(t *testing.T) {
+	db := newTestDB(t)
+	g, err := db.CreateGroup(GroupInput{Name: "Work", Notes: "old", IconID: 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, db)
+	tamper(t, db)
+
+	patch := GroupPatch{Name: ptr("Office"), Notes: ptr("new"), IconID: ptr(int64(2))}
+	if _, err := db.UpdateGroup(g.UUID, patch); !errors.Is(err, ErrConflict) {
+		t.Fatalf("err = %v", err)
+	}
+	requireUnchanged(t, db, before)
+}
+
+func TestDeleteGroupRollbackOnSaveFailure(t *testing.T) {
+	db := newTestDB(t)
+	parent, err := db.CreateGroup(GroupInput{Name: "Work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateGroup(GroupInput{Name: "Dev", ParentUUID: parent.UUID}); err != nil {
+		t.Fatal(err)
+	}
+	groupByName(t, db, "Work").Entries = append(groupByName(t, db, "Work").Entries, gokeepasslib.NewEntry())
+	groupByName(t, db, "Dev").Entries = append(groupByName(t, db, "Dev").Entries, gokeepasslib.NewEntry())
+	before := snapshot(t, db)
+	tamper(t, db)
+
+	if _, _, err := db.DeleteGroup(parent.UUID); !errors.Is(err, ErrConflict) {
+		t.Fatalf("err = %v", err)
+	}
+	requireUnchanged(t, db, before)
+
+	// 保存失败后再次尝试删除（文件仍被篡改），计数与状态保持一致。
+	if _, _, err := db.DeleteGroup(parent.UUID); !errors.Is(err, ErrConflict) {
+		t.Fatalf("second delete err = %v", err)
+	}
+	requireUnchanged(t, db, before)
+}
+
+func TestDeleteRootGroupRejected(t *testing.T) {
+	db := newTestDB(t)
+	rootUUID := db.Groups()[0].UUID
+	before := snapshot(t, db)
+
+	groups, entries, err := db.DeleteGroup(rootUUID)
+	if !errors.Is(err, ErrRootGroup) {
+		t.Fatalf("err = %v", err)
+	}
+	if groups != 0 || entries != 0 {
+		t.Fatalf("counts = %d,%d", groups, entries)
+	}
+	requireUnchanged(t, db, before)
 }
 
 func groupViews(groups []Group) map[string]Group {

@@ -237,6 +237,33 @@ func TestGroupUpdateValidationAndNotFound(t *testing.T) {
 	}
 }
 
+func TestGroupDeleteRootRejected(t *testing.T) {
+	ts := newTestHTTP(t)
+	token := ts.context(t, "u1")
+	createVault(t, ts, "u1", token)
+
+	rec := ts.do(t, http.MethodGet, "/api/v1/groups", nil, "u1", token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var list groupListBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	if len(list.Groups) == 0 {
+		t.Fatal("empty group list")
+	}
+	root := list.Groups[0]
+
+	rec = ts.do(t, http.MethodDelete, "/api/v1/groups/"+root.UUID, nil, "u1", token)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("delete root status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if code := decodeErrorCode(t, rec); code != "E_VALIDATION" {
+		t.Fatalf("code=%q", code)
+	}
+}
+
 func TestGroupCreateConflictMapsTo409(t *testing.T) {
 	ts := newTestHTTP(t)
 	token := ts.context(t, "u1")

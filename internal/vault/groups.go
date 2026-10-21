@@ -91,19 +91,27 @@ func (db *DB) CreateGroup(in GroupInput) (Group, error) {
 	g.Notes = in.Notes
 	g.IconID = in.IconID
 	if in.ParentUUID == "" {
-		db.inner.Content.Root.Groups = append(db.inner.Content.Root.Groups, g)
-	} else {
-		id, err := parseUUID(in.ParentUUID)
-		if err != nil {
+		// 快照切片头：append 只写新位置，失败时写回即可撤销。
+		prev := db.inner.Content.Root.Groups
+		db.inner.Content.Root.Groups = append(prev, g)
+		if err := db.Save(); err != nil {
+			db.inner.Content.Root.Groups = prev
 			return Group{}, err
 		}
-		parent := findGroup(db.inner.Content.Root.Groups, id)
-		if parent == nil {
-			return Group{}, ErrNotFound
-		}
-		parent.Groups = append(parent.Groups, g)
+		return groupView(&g, ""), nil
 	}
+	id, err := parseUUID(in.ParentUUID)
+	if err != nil {
+		return Group{}, err
+	}
+	parent := findGroup(db.inner.Content.Root.Groups, id)
+	if parent == nil {
+		return Group{}, ErrNotFound
+	}
+	prev := parent.Groups
+	parent.Groups = append(prev, g)
 	if err := db.Save(); err != nil {
+		parent.Groups = prev
 		return Group{}, err
 	}
 	return groupView(&g, in.ParentUUID), nil
@@ -118,6 +126,8 @@ func (db *DB) UpdateGroup(uuid string, patch GroupPatch) (Group, error) {
 	if g == nil {
 		return Group{}, ErrNotFound
 	}
+	oldName, oldNotes, oldIconID := g.Name, g.Notes, g.IconID
+	oldModified := g.Times.LastModificationTime
 	if patch.Name != nil {
 		g.Name = *patch.Name
 	}
@@ -129,21 +139,36 @@ func (db *DB) UpdateGroup(uuid string, patch GroupPatch) (Group, error) {
 	}
 	g.Times.LastModificationTime = nowPtr()
 	if err := db.Save(); err != nil {
+		// 磁盘写失败时内存不得残留已改状态：恢复字段与修改时间。
+		g.Name, g.Notes, g.IconID = oldName, oldNotes, oldIconID
+		g.Times.LastModificationTime = oldModified
 		return Group{}, err
 	}
 	return groupView(g, parent), nil
 }
 
+// isRootGroup 判断目标是否为 KDBX 数据库根分组
+// （RootData.Groups[0]，vault.Create 与 KeePass 惯例均把它放在首位）。
+func (db *DB) isRootGroup(id gokeepasslib.UUID) bool {
+	root := db.inner.Content.Root
+	return root != nil && len(root.Groups) > 0 && root.Groups[0].UUID == id
+}
+
 // DeleteGroup 删除分组及其全部子分组与条目，返回实际删除的分组数、条目数。
+// KDBX 根分组受保护，返回 ErrRootGroup；Save 失败时内存完整恢复。
 func (db *DB) DeleteGroup(uuid string) (int, int, error) {
 	id, err := parseUUID(uuid)
 	if err != nil {
 		return 0, 0, err
 	}
+	if db.isRootGroup(id) {
+		return 0, 0, ErrRootGroup
+	}
 	var removedGroups, removedEntries int
 	var remove func(groups []gokeepasslib.Group) []gokeepasslib.Group
 	remove = func(groups []gokeepasslib.Group) []gokeepasslib.Group {
-		out := groups[:0]
+		// 新建输出切片：原数组只读，快照头写回即可完整回滚。
+		out := make([]gokeepasslib.Group, 0, len(groups))
 		for _, g := range groups {
 			if g.UUID == id {
 				countGroup(g, &removedGroups, &removedEntries)
@@ -154,11 +179,14 @@ func (db *DB) DeleteGroup(uuid string) (int, int, error) {
 		}
 		return out
 	}
-	db.inner.Content.Root.Groups = remove(db.inner.Content.Root.Groups)
+	next := remove(db.inner.Content.Root.Groups)
 	if removedGroups == 0 {
 		return 0, 0, ErrNotFound
 	}
+	prev := db.inner.Content.Root.Groups
+	db.inner.Content.Root.Groups = next
 	if err := db.Save(); err != nil {
+		db.inner.Content.Root.Groups = prev
 		return 0, 0, err
 	}
 	return removedGroups, removedEntries, nil
