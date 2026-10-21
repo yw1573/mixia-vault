@@ -258,3 +258,50 @@ func TestDeleteEntryRollbackOnSaveFailure(t *testing.T) {
 	}
 	requireEntriesUnchanged(t, db, before)
 }
+
+// TestEntryPasswordRoundTripThroughFile 回归锚点：protected 值必须以密文
+// 落盘且可正确重开读取（文件侧），Save 后内存保持明文（内存侧）。
+func TestEntryPasswordRoundTripThroughFile(t *testing.T) {
+	db := newTestDB(t)
+	g, err := db.CreateGroup(GroupInput{Name: "Work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := db.CreateEntry(EntryInput{GroupUUID: g.UUID, Title: "GitHub", Password: "s3cret", Notes: "secret-note"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Save 后内存仍为明文。
+	if d, err := db.GetEntry(e.UUID); err != nil || d.Password != "s3cret" || d.Notes != "secret-note" {
+		t.Fatalf("in-memory after save: detail=%+v err=%v", d, err)
+	}
+
+	path := db.Path()
+	password := []byte("correct horse battery staple")
+	db.Lock()
+	reopened, err := Open(path, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(reopened.Lock)
+	d, err := reopened.GetEntry(e.UUID)
+	if err != nil || d.Password != "s3cret" || d.Notes != "secret-note" {
+		t.Fatalf("reopened: detail=%+v err=%v", d, err)
+	}
+
+	// 改密码后再走一轮保存与重开。
+	newPass := "new-pass-99"
+	if _, err := reopened.UpdateEntry(e.UUID, EntryPatch{Password: &newPass}); err != nil {
+		t.Fatal(err)
+	}
+	reopened.Lock()
+	again, err := Open(path, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(again.Lock)
+	d, err = again.GetEntry(e.UUID)
+	if err != nil || d.Password != "new-pass-99" || d.Notes != "secret-note" {
+		t.Fatalf("after update: detail=%+v err=%v", d, err)
+	}
+}
