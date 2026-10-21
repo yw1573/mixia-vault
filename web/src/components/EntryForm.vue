@@ -26,6 +26,11 @@ watch(() => props.entry, (e) => {
   form.notes = e.notes
 }, { immediate: true })
 
+// 深链/刷新进入时 groups 后到，补默认分组
+watch(() => props.groups, () => {
+  if (!form.groupUuid && props.groups[0]) form.groupUuid = props.groups[0].uuid
+}, { immediate: true })
+
 function submit() {
   emit('save', { ...form })
 }
