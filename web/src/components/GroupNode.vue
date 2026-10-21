@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { Group } from '../stores/vault'
 
 defineOptions({ name: 'GroupNode' })
@@ -10,7 +11,7 @@ const props = defineProps<{
   readonly?: boolean
 }>()
 const emit = defineEmits<{ select: [uuid: string]; remove: [uuid: string] }>()
-const children = props.childrenOf(props.group.uuid)
+const children = computed(() => props.childrenOf(props.group.uuid))
 </script>
 
 <template>

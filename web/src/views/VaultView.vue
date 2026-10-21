@@ -54,6 +54,7 @@ async function onDeleteGroup(uuid: string) {
   try {
     await store.deleteGroup(uuid)
     if (selectedGroup.value === uuid) selectedGroup.value = ''
+    await store.loadEntries(search.value, selectedGroup.value)
   } catch (e: any) { error.value = e.message }
 }
 </script>
