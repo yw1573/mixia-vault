@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { useVaultStore } from '../stores/vault'
+import { ENTRY_PAGE_SIZE, useVaultStore } from '../stores/vault'
 import { useContextStore } from '../stores/context'
 import { ApiError } from '../api/client'
 import GroupTree from '../components/GroupTree.vue'
@@ -41,6 +41,10 @@ async function onSearch() {
   await store.loadEntries(search.value, selectedGroup.value)
 }
 
+async function gotoPage(p: number) {
+  await store.loadEntries(search.value, selectedGroup.value, p)
+}
+
 async function onCreateGroup() {
   const name = window.prompt('分组名称')
   if (!name) return
@@ -71,6 +75,11 @@ async function onDeleteGroup(uuid: string) {
       <GroupTree :groups="store.groups" :selected="selectedGroup" @select="selectedGroup = $event" @remove="onDeleteGroup" />
       <section>
         <button data-testid="new-entry" @click="router.push('/vault/entry/new')">新建条目</button>
+        <p>共 {{ store.total }} 条</p>
+        <div class="pager">
+          <button data-testid="page-prev" :disabled="store.page <= 1" @click="gotoPage(store.page - 1)">上一页</button>
+          <button data-testid="page-next" :disabled="store.page * ENTRY_PAGE_SIZE >= store.total" @click="gotoPage(store.page + 1)">下一页</button>
+        </div>
         <EntryList :entries="store.entries" @select="router.push(`/vault/entry/${$event}`)" />
       </section>
     </div>

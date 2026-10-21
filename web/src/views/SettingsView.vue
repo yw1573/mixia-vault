@@ -3,13 +3,22 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, apiRaw, ApiError } from '../api/client'
 import { useContextStore } from '../stores/context'
+import { clearIfMatched } from '../clipboard'
 
 const router = useRouter()
 const context = useContextStore()
 const copySeconds = ref(Number(localStorage.getItem('copySeconds') ?? '10'))
 const error = ref('')
 
-onMounted(async () => { await context.load() })
+onMounted(async () => { try { await context.load() } catch { /* 解锁页会重新加载 */ } })
+
+// 从 Content-Disposition 解析后端导出的 vault-<UTC>.kdbx 文件名
+function filenameFromDisposition(cd: string | null): string {
+  const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(cd ?? '')
+  if (utf8) return decodeURIComponent(utf8[1])
+  const plain = /filename="?([^";]+)"?/i.exec(cd ?? '')
+  return plain ? plain[1] : 'vault.kdbx'
+}
 
 function saveCopySeconds() {
   const n = Math.max(3, Math.min(60, copySeconds.value))
@@ -24,12 +33,13 @@ async function exportVault() {
     const blob = await res.blob()
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
-    a.download = 'vault.kdbx'
+    a.download = filenameFromDisposition(res.headers.get('Content-Disposition'))
     a.click()
     URL.revokeObjectURL(a.href)
   } catch (e: any) {
     if (e instanceof ApiError && e.status === 423) {
       error.value = '密码库已锁定'
+      clearIfMatched().catch(() => {})
       router.push('/unlock')
       return
     }
@@ -45,6 +55,7 @@ async function lock() {
     error.value = e.message
     return
   }
+  clearIfMatched().catch(() => {})
   try { await context.load() } catch { /* 解锁页会重新加载 */ } finally { router.push('/unlock') }
 }
 </script>
