@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { useContextStore } from '../stores/context'
@@ -8,6 +8,11 @@ const router = useRouter()
 const context = useContextStore()
 const password = ref('')
 const error = ref('')
+
+// 深链/刷新时预热 CSRF token，失败静默（提交时再报错）
+onMounted(async () => {
+  try { await context.load() } catch { /* 忽略 */ }
+})
 
 async function submit() {
   error.value = ''
