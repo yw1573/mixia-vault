@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -30,6 +32,7 @@ func TestHealthMethodNotAllowed(t *testing.T) {
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d", rec.Code)
 	}
+	assertErrorJSON(t, rec, "E_METHOD_NOT_ALLOWED")
 }
 
 func TestUnknownPathNotFound(t *testing.T) {
@@ -38,6 +41,26 @@ func TestUnknownPathNotFound(t *testing.T) {
 	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/missing", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d", rec.Code)
+	}
+	assertErrorJSON(t, rec, "E_NOT_FOUND")
+}
+
+func assertErrorJSON(t *testing.T, rec *httptest.ResponseRecorder, wantCode string) {
+	t.Helper()
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Fatalf("Content-Type = %q", ct)
+	}
+	var body struct {
+		Error apiError `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body %q: %v", rec.Body.String(), err)
+	}
+	if body.Error.Code != wantCode {
+		t.Fatalf("code = %q, want %q", body.Error.Code, wantCode)
+	}
+	if body.Error.Message == "" {
+		t.Fatal("message is empty")
 	}
 }
 
@@ -85,11 +108,16 @@ func TestRequestIDMiddleware(t *testing.T) {
 }
 
 func TestRecoverMiddleware(t *testing.T) {
+	captured := &captureHandler{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(captured))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
 	h := recoverMiddleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic("boom")
 	}))
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/boom", nil))
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d", rec.Code)
@@ -103,7 +131,25 @@ func TestRecoverMiddleware(t *testing.T) {
 	if body.Error.Code != "E_INTERNAL" {
 		t.Fatalf("code = %q", body.Error.Code)
 	}
+	if len(captured.messages) != 1 || captured.messages[0] != "panic" {
+		t.Fatalf("log messages = %v, want [panic]", captured.messages)
+	}
 }
+
+type captureHandler struct {
+	messages []string
+}
+
+func (c *captureHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (c *captureHandler) Handle(_ context.Context, r slog.Record) error {
+	c.messages = append(c.messages, r.Message)
+	return nil
+}
+
+func (c *captureHandler) WithAttrs([]slog.Attr) slog.Handler { return c }
+
+func (c *captureHandler) WithGroup(string) slog.Handler { return c }
 
 func TestMaxBodyMiddleware(t *testing.T) {
 	h := maxBodyMiddleware(4)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

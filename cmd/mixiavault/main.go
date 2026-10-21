@@ -15,18 +15,20 @@ import (
 )
 
 func main() {
-	if err := runServer(context.Background(), mustConfig()); err != nil {
-		slog.Error("server stopped", "error", err)
-		os.Exit(1)
-	}
+	os.Exit(run(context.Background()))
 }
 
-func mustConfig() config.Config {
+func run(ctx context.Context) int {
 	cfg, err := config.Load()
 	if err != nil {
-		panic(err)
+		slog.Error("load config", "error", err)
+		return 1
 	}
-	return cfg
+	if err := runServer(ctx, cfg); err != nil {
+		slog.Error("server stopped", "error", err)
+		return 1
+	}
+	return 0
 }
 
 func runServer(ctx context.Context, cfg config.Config) error {
