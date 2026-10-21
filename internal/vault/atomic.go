@@ -3,6 +3,7 @@ package vault
 import (
 	"crypto/sha256"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 )
@@ -50,7 +51,11 @@ func writeAtomic(path string, write func(io.Writer) error) error {
 	if err := os.Rename(name, path); err != nil {
 		return err
 	}
-	return syncDir(dir)
+	// rename 成功即视为提交；目录 fsync 失败只记录，不改变提交结果。
+	if err := syncDir(dir); err != nil {
+		slog.Warn("sync dir failed", "dir", dir, "error", err)
+	}
+	return nil
 }
 
 func backupFile(path string) error {

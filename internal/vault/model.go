@@ -64,6 +64,45 @@ var (
 	ErrVaultExists        = errors.New("vault already exists")
 	ErrInvalidFormat      = errors.New("invalid kdbx format")
 	ErrTooLarge           = errors.New("file too large")
+	ErrInvalidKDFParams   = errors.New("invalid kdf parameters")
+	ErrInvalidOption      = errors.New("invalid create option")
+	ErrLocked             = errors.New("vault locked")
 )
+
+// normalizeCreateOptions 校验并填默认值；非法参数不会进入 KDF 计算。
+func normalizeCreateOptions(opts CreateOptions) (CreateOptions, error) {
+	def := DefaultCreateOptions()
+	if opts.KDBXVersion == "" {
+		opts.KDBXVersion = def.KDBXVersion
+	}
+	if opts.KDBXVersion != "4.0" && opts.KDBXVersion != "4.1" {
+		return opts, ErrInvalidOption
+	}
+	if opts.Cipher == "" {
+		opts.Cipher = def.Cipher
+	}
+	if opts.Cipher != "aes256" && opts.Cipher != "chacha20" {
+		return opts, ErrInvalidOption
+	}
+	if opts.Iterations == 0 {
+		opts.Iterations = def.Iterations
+	}
+	if opts.MemoryBytes == 0 {
+		opts.MemoryBytes = def.MemoryBytes
+	}
+	if opts.Parallelism == 0 {
+		opts.Parallelism = def.Parallelism
+	}
+	if opts.Iterations < 1 || opts.Iterations > 10 {
+		return opts, ErrInvalidKDFParams
+	}
+	if opts.Parallelism < 1 || opts.Parallelism > 255 {
+		return opts, ErrInvalidKDFParams
+	}
+	if opts.MemoryBytes < 8*1024*uint64(opts.Parallelism) {
+		return opts, ErrInvalidKDFParams
+	}
+	return opts, nil
+}
 
 func formatTime(t time.Time) string { return t.UTC().Format(time.RFC3339) }
