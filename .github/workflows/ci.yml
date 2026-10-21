@@ -33,6 +33,11 @@ jobs:
           npm run test
           npm run build
 
+      - name: Stage www
+        run: |
+          mkdir -p mixiavault/rootfs_common/www
+          cp -r web/dist/* mixiavault/rootfs_common/www/
+
       - name: Cross compile
         run: make backend
 
