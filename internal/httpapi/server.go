@@ -3,31 +3,54 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/yw1573/mixia-vault/internal/config"
+	"github.com/yw1573/mixia-vault/internal/session"
 )
 
 type Server struct {
-	cfg    config.Config
-	mux    *http.ServeMux
-	status vaultStatusProvider
+	cfg      config.Config
+	mux      *http.ServeMux
+	status   vaultStatusProvider
+	sessions *session.Manager
+	limiter  *Limiter
 }
 
 func New(cfg config.Config) *Server {
-	s := &Server{cfg: cfg, mux: http.NewServeMux()}
+	s := &Server{cfg: cfg, mux: http.NewServeMux(), limiter: NewLimiter(time.Now)}
 	s.mux.HandleFunc("/api/v1/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/v1/context", s.handleContext)
+	s.mux.HandleFunc("POST /api/v1/vault/create", s.handleVaultCreate)
+	s.mux.HandleFunc("POST /api/v1/vault/unlock", s.handleVaultUnlock)
+	s.mux.HandleFunc("POST /api/v1/vault/lock", s.handleVaultLock)
+	s.mux.HandleFunc("POST /api/v1/vault/export", s.handleVaultExport)
+	s.mux.HandleFunc("POST /api/v1/vault/import", s.handleVaultImport)
 	s.mux.HandleFunc("/", s.handleNotFound)
 	return s
 }
 
 func (s *Server) SetStatusProvider(p vaultStatusProvider) { s.status = p }
 
+// SetSessionManager 接入解锁态管理器，同时把 /context 的状态来源切换到它。
+func (s *Server) SetSessionManager(m *session.Manager) {
+	s.sessions = m
+	s.status = managerStatus{m}
+}
+
+// managerStatus 把 session.Status 适配为 API 侧的 VaultStatus。
+type managerStatus struct{ m *session.Manager }
+
+func (s managerStatus) Status(userID string) VaultStatus {
+	st := s.m.Status(userID)
+	return VaultStatus{Exists: st.Exists, Unlocked: st.Unlocked}
+}
+
 func (s *Server) Handler() http.Handler {
 	return chain(s.mux,
 		recoverMiddleware,
 		requestIDMiddleware,
-		maxBodyMiddleware(1<<20),
+		bodyLimitMiddleware(1<<20, maxImportBytes+1),
 		securityHeadersMiddleware,
 		identityMiddleware(s.cfg.DevInsecureHeaders),
 		csrfMiddleware(s.cfg),
