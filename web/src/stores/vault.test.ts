@@ -27,6 +27,20 @@ describe('vault store', () => {
     expect(fetchMock.mock.calls[1][0]).toContain('query=git')
   })
 
+  it('loads entries on a given page and stores page/total', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(
+      JSON.stringify({ entries: [], total: 250, page: 2, pageSize: 100 }),
+      { status: 200 },
+    ))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const store = useVaultStore()
+    await store.loadEntries('', '', 2)
+    expect(fetchMock.mock.calls[0][0]).toContain('page=2')
+    expect(store.page).toBe(2)
+    expect(store.total).toBe(250)
+  })
+
   it('creates group then reloads groups', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ uuid: 'g2' }), { status: 201 }))
