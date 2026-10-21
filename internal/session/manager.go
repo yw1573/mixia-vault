@@ -44,6 +44,7 @@ func NewManager(idle time.Duration, now func() time.Time) *Manager {
 }
 
 // Adopt 注册用户的已解锁 DB；替换已有会话时先安全锁定旧 DB，避免旧解锁态泄漏。
+// 同一 DB 指针重复注册时保留其解锁态，避免锁死新会话。
 func (m *Manager) Adopt(userID string, db *vault.DB) {
 	entry := &userVault{db: db, lastActivity: m.now()}
 	m.mu.Lock()
@@ -51,7 +52,7 @@ func (m *Manager) Adopt(userID string, db *vault.DB) {
 	m.vaults[userID] = entry
 	m.mu.Unlock()
 	if old != nil {
-		lockEntry(old)
+		lockEntry(old, db)
 	}
 }
 
@@ -80,7 +81,7 @@ func (m *Manager) Lock(userID string) {
 	delete(m.vaults, userID)
 	m.mu.Unlock()
 	if uv != nil {
-		lockEntry(uv)
+		lockEntry(uv, nil)
 	}
 }
 
@@ -91,7 +92,7 @@ func (m *Manager) LockAll() {
 	m.vaults = make(map[string]*userVault)
 	m.mu.Unlock()
 	for _, uv := range entries {
-		lockEntry(uv)
+		lockEntry(uv, nil)
 	}
 }
 
@@ -147,14 +148,16 @@ func (m *Manager) sweep() {
 		}
 		m.mu.Unlock()
 		if removed {
-			lockEntry(uv)
+			lockEntry(uv, nil)
 		}
 	}
 }
 
-func lockEntry(uv *userVault) {
+// lockEntry 在 entry 锁内锁定 DB。keep 为需要保留解锁态的同一 DB 指针
+// （Adopt 重复注册场景），此时不锁定。
+func lockEntry(uv *userVault, keep *vault.DB) {
 	uv.mu.Lock()
-	if uv.db != nil {
+	if uv.db != nil && uv.db != keep {
 		uv.db.Lock()
 		uv.db = nil
 	}
