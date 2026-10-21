@@ -94,6 +94,11 @@ func (db *DB) Save() error {
 	if err := db.checkBaseline(); err != nil {
 		return err
 	}
+	// 兼容性检查前移到备份之前，避免被拒绝的保存替换旧 .bak；
+	// write() 内保留同一检查作为纵深防御。
+	if err := checkCompatible(db.inner); err != nil {
+		return err
+	}
 	if err := backupFile(db.path); err != nil {
 		return err
 	}
