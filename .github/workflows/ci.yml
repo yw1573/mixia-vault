@@ -1,0 +1,43 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Backend tests
+        run: go test ./... -race -cover
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Frontend tests
+        working-directory: web
+        run: |
+          npm ci
+          npm run test
+          npm run build
+
+      - name: Cross compile
+        run: make backend
+
+      - name: Package check
+        run: |
+          test -x mixiavault/rootfs_amd64/bin/mixiavault
+          test -x mixiavault/rootfs_arm64/bin/mixiavault
+          test -f mixiavault/rootfs_common/www/index.html
