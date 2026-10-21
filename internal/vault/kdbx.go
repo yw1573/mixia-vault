@@ -20,6 +20,10 @@ type DB struct {
 }
 
 func Create(path string, password []byte, opts CreateOptions) (*DB, error) {
+	opts, err := normalizeCreateOptions(opts)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := os.Stat(path); err == nil {
 		return nil, ErrVaultExists
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -88,6 +92,9 @@ func Open(path string, password []byte) (*DB, error) {
 }
 
 func (db *DB) Save() error {
+	if db.inner == nil {
+		return ErrLocked
+	}
 	if err := db.checkBaseline(); err != nil {
 		return err
 	}
@@ -109,6 +116,9 @@ func (db *DB) checkBaseline() error {
 }
 
 func (db *DB) write() error {
+	if db.inner == nil {
+		return ErrLocked
+	}
 	if err := writeAtomic(db.path, func(w io.Writer) error {
 		if err := gokeepasslib.NewEncoder(w).Encode(db.inner); err != nil {
 			return err
