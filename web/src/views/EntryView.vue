@@ -1,3 +1,47 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { api } from '../api/client'
+import { useVaultStore, type EntryDetail } from '../stores/vault'
+import EntryForm from '../components/EntryForm.vue'
+
+const route = useRoute()
+const router = useRouter()
+const store = useVaultStore()
+const entry = ref<EntryDetail>()
+const error = ref('')
+const isNew = route.params.uuid === 'new'
+
+onMounted(async () => {
+  try {
+    await store.loadGroups()
+    if (!isNew) {
+      entry.value = await api<EntryDetail>(`/entries/${route.params.uuid}`)
+    }
+  } catch (e: any) { error.value = e.message }
+})
+
+async function save(payload: Record<string, unknown>) {
+  try {
+    if (isNew) await store.createEntry(payload)
+    else await store.updateEntry(String(route.params.uuid), payload)
+    router.push('/vault')
+  } catch (e: any) { error.value = e.message }
+}
+
+async function remove() {
+  if (!window.confirm('删除该条目？')) return
+  try {
+    await store.deleteEntry(String(route.params.uuid))
+    router.push('/vault')
+  } catch (e: any) { error.value = e.message }
+}
+</script>
+
 <template>
-  <p>条目详情（占位，待 Task 3 实现）</p>
+  <main class="page">
+    <h1>{{ isNew ? '新建条目' : '编辑条目' }}</h1>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <EntryForm :entry="entry" :groups="store.groups" @save="save" @delete="remove" />
+  </main>
 </template>
