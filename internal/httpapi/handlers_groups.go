@@ -86,6 +86,10 @@ func (s *Server) handleGroupDelete(w http.ResponseWriter, r *http.Request) {
 		groups, entries, err = db.DeleteGroup(r.PathValue("uuid"))
 		return err
 	})
+	if errors.Is(err, vault.ErrRootGroup) {
+		writeError(w, http.StatusBadRequest, "E_VALIDATION", "根分组不可删除")
+		return
+	}
 	if errors.Is(err, vault.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "E_NOT_FOUND", "分组不存在")
 		return
