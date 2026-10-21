@@ -177,6 +177,18 @@ func TestCreateRejectsInvalidKDFParams(t *testing.T) {
 	}
 }
 
+func TestCreateRejectsTooLargeMemory(t *testing.T) {
+	opts := testOptions()
+	opts.MemoryBytes = 1 << 32
+	path := filepath.Join(t.TempDir(), "vault.kdbx")
+	if _, err := Create(path, []byte("p"), opts); err != ErrInvalidKDFParams {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("vault file should not be created")
+	}
+}
+
 func TestCreateRejectsInvalidOption(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -218,7 +230,7 @@ func TestOpenInvalidFormat(t *testing.T) {
 		{"empty", nil},
 		{"short", []byte{0x03, 0xD9, 0xA2}},
 		{"junk", []byte("external change")},
-		{"kdbx3", append(append([]byte{}, kdbxSignature...), 0x00, 0x00, 0x03, 0x00)},
+		{"kdbx3", append(append([]byte{}, kdbxSignature()...), 0x00, 0x00, 0x03, 0x00)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
