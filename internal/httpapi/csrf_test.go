@@ -1,18 +1,16 @@
 package httpapi
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/yw1573/mixia-vault/internal/config"
+	"github.com/yw1573/mixia-vault/internal/users"
 )
 
 type fakeStatus struct {
@@ -180,9 +178,11 @@ func TestContextWithoutStatusProvider(t *testing.T) {
 func TestContextDetectsVaultFile(t *testing.T) {
 	dir := t.TempDir()
 	uid := "u1"
-	sum := sha256.Sum256([]byte(uid))
-	path := filepath.Join(dir, "users", hex.EncodeToString(sum[:]), "vault.kdbx")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	path, err := users.VaultPath(dir, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := users.EnsureUserDir(path); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte("kdbx"), 0o600); err != nil {
@@ -291,5 +291,26 @@ func TestCSRFEmptyCookieValue(t *testing.T) {
 func TestVaultFileExistsRejectsEmptyUID(t *testing.T) {
 	if vaultFileExists(t.TempDir(), "") {
 		t.Fatal("empty uid should not have a vault")
+	}
+}
+
+// TestVaultFileExistsParityWithUsersPath 保证 httpapi 与 users 包的库路径规则一致。
+func TestVaultFileExistsParityWithUsersPath(t *testing.T) {
+	dir := t.TempDir()
+	path, err := users.VaultPath(dir, "parity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := users.EnsureUserDir(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("kdbx"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !vaultFileExists(dir, "parity") {
+		t.Fatal("vaultFileExists did not find file created via users.VaultPath")
+	}
+	if vaultFileExists(dir, "other") {
+		t.Fatal("vaultFileExists found unrelated user's vault")
 	}
 }
