@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yw1573/mixia-vault/internal/session"
 	"github.com/yw1573/mixia-vault/internal/users"
@@ -172,7 +173,7 @@ func TestVaultExportReturnsRawKDBX(t *testing.T) {
 	if ct := rec.Header().Get("Content-Type"); ct != "application/octet-stream" {
 		t.Fatalf("Content-Type = %q", ct)
 	}
-	if cd := rec.Header().Get("Content-Disposition"); !strings.Contains(cd, "vault.kdbx") {
+	if cd := rec.Header().Get("Content-Disposition"); !strings.HasPrefix(cd, `attachment; filename="vault-`) || !strings.HasSuffix(cd, `.kdbx"`) {
 		t.Fatalf("Content-Disposition = %q", cd)
 	}
 	want := []byte{0x03, 0xD9, 0xA2, 0x9A}
@@ -415,5 +416,129 @@ func TestWriteVaultErrorMapping(t *testing.T) {
 		if body.Error.Code != tc.code {
 			t.Errorf("%v: code=%q, want %q", tc.err, body.Error.Code, tc.code)
 		}
+	}
+}
+
+// TestWriteSaveErrorMapping 断言写库路径未识别错误映射为 E_SAVE_FAILED，
+// 已知哨兵仍按表映射；writeVaultError 默认保持 E_INTERNAL。
+func TestWriteSaveErrorMapping(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeSaveError(rec, errors.New("disk full"))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	assertErrorJSON(t, rec, "E_SAVE_FAILED")
+
+	rec = httptest.NewRecorder()
+	writeSaveError(rec, vault.ErrConflict)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("conflict status = %d, want 409", rec.Code)
+	}
+	assertErrorJSON(t, rec, "E_CONFLICT")
+
+	rec = httptest.NewRecorder()
+	writeVaultError(rec, errors.New("boom"))
+	assertErrorJSON(t, rec, "E_INTERNAL")
+}
+
+// TestRequestBodyTooLarge 非导入端点请求体超过 1 MiB 返回 413 而非 400（设计 7.1）。
+func TestRequestBodyTooLarge(t *testing.T) {
+	ts := newTestHTTP(t)
+	token := ts.context(t, "u1")
+	body := []byte(`{"masterPassword":"` + strings.Repeat("a", 1<<20) + `"}`)
+	for _, path := range []string{"/api/v1/vault/create", "/api/v1/entries"} {
+		rec := ts.doRaw(t, http.MethodPost, path, body, "u1", token)
+		if rec.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("%s status=%d body=%s", path, rec.Code, rec.Body.String())
+		}
+		assertErrorJSON(t, rec, "E_VALIDATION")
+	}
+}
+
+// TestExportFilenameFormat 锚定导出文件名 vault-<UTC 时间戳>.kdbx（设计 8.5）。
+func TestExportFilenameFormat(t *testing.T) {
+	got := exportFilename(time.Date(2026, 10, 21, 8, 9, 10, 0, time.UTC))
+	if want := "vault-20261021T080910Z.kdbx"; got != want {
+		t.Fatalf("exportFilename = %q, want %q", got, want)
+	}
+	// 非 UTC 输入必须先转 UTC。
+	got = exportFilename(time.Date(2026, 10, 21, 23, 0, 0, 0, time.FixedZone("CST", 8*3600)))
+	if want := "vault-20261021T150000Z.kdbx"; got != want {
+		t.Fatalf("exportFilename cst = %q, want %q", got, want)
+	}
+}
+
+// fillKDFSlots 占满 Server 的 KDF 闸门槽位；容量必须为 2（设计 §7.2）。
+func fillKDFSlots(t *testing.T, ts *testHTTP) {
+	t.Helper()
+	if got := cap(ts.s.kdfSlots); got != 2 {
+		t.Fatalf("kdfSlots capacity = %d, want 2", got)
+	}
+	for i := 0; i < 2; i++ {
+		select {
+		case ts.s.kdfSlots <- struct{}{}:
+		case <-time.After(time.Second):
+			t.Fatalf("占位 %d 超时：KDF 闸门缺失或容量不足", i+1)
+		}
+	}
+}
+
+// drainKDFSlots 释放 fillKDFSlots 占用的两个槽位。
+func drainKDFSlots(ts *testHTTP) {
+	<-ts.s.kdfSlots
+	<-ts.s.kdfSlots
+}
+
+// TestVaultKDFQueueBeyondTwoSlots 断言闸门满时第三个 KDF 请求排队而非并行，
+// 即在途 KDF 始终 ≤2（设计 §7.2 防止 Argon2 内存叠加 OOM）。
+func TestVaultKDFQueueBeyondTwoSlots(t *testing.T) {
+	ts := newTestHTTP(t)
+	token := ts.context(t, "u1")
+	createVault(t, ts, "u1", token)
+	ts.do(t, http.MethodPost, "/api/v1/vault/lock", nil, "u1", token)
+
+	// 阶段一：unlock 在闸门满时必须排队。
+	fillKDFSlots(t, ts)
+	unlockDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		unlockDone <- ts.do(t, http.MethodPost, "/api/v1/vault/unlock",
+			map[string]any{"masterPassword": testPassword}, "u1", token)
+	}()
+	select {
+	case <-unlockDone:
+		t.Fatal("闸门已满，unlock 未排队直接执行")
+	case <-time.After(150 * time.Millisecond):
+	}
+	drainKDFSlots(ts)
+	select {
+	case rec := <-unlockDone:
+		if rec.Code != http.StatusOK {
+			t.Fatalf("unlock status=%d body=%s", rec.Code, rec.Body.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("unlock 在闸门释放后仍未完成")
+	}
+
+	// 阶段二：create 同样受闸门约束。
+	token2 := ts.context(t, "u2")
+	fillKDFSlots(t, ts)
+	createDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		createDone <- ts.do(t, http.MethodPost, "/api/v1/vault/create",
+			map[string]any{"masterPassword": testPassword}, "u2", token2)
+	}()
+	select {
+	case <-createDone:
+		t.Fatal("闸门已满，create 未排队直接执行")
+	case <-time.After(150 * time.Millisecond):
+	}
+	drainKDFSlots(ts)
+	select {
+	case rec := <-createDone:
+		if rec.Code != http.StatusOK {
+			t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("create 在闸门释放后仍未完成")
 	}
 }

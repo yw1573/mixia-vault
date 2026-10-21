@@ -33,11 +33,17 @@ func run(ctx context.Context) int {
 }
 
 func runServer(ctx context.Context, cfg config.Config) error {
+	return runServerWith(ctx, cfg, session.NewManager(cfg.IdleTimeout, time.Now))
+}
+
+// runServerWith 以注入的 Manager 启动服务，便于测试断言退出时的清理行为。
+func runServerWith(ctx context.Context, cfg config.Config, mgr *session.Manager) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, os.Interrupt)
 	defer stop()
+	// 退出路径一律锁定全部会话（设计 3.1/5.1：关闭前尽力覆写敏感数据）。
+	defer mgr.LockAll()
 
 	s := httpapi.New(cfg)
-	mgr := session.NewManager(cfg.IdleTimeout, time.Now)
 	s.SetSessionManager(mgr)
 	go mgr.Start(ctx)
 

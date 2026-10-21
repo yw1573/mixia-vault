@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 )
@@ -69,7 +70,7 @@ func findSummary(t *testing.T, sums []EntrySummary, title string) EntrySummary {
 
 // TestGoldenKDBX3Rejected 验证 KDBX 3.1 样本被明确拒绝。
 func TestGoldenKDBX3Rejected(t *testing.T) {
-	if _, err := Open("testdata/golden-kdbx31.kdbx", []byte(goldenPassword)); err == nil {
-		t.Fatal("expected error for kdbx 3.1")
+	if _, err := Open("testdata/golden-kdbx31.kdbx", []byte(goldenPassword)); !errors.Is(err, ErrInvalidFormat) {
+		t.Fatalf("Open kdbx 3.1 err = %v, want ErrInvalidFormat", err)
 	}
 }

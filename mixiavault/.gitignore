@@ -4,3 +4,6 @@
 *.upk
 *.tar.gz
 *.zip
+
+# 交叉编译产物（保留 .gitkeep 使其可跟踪）
+rootfs_*/bin/mixiavault

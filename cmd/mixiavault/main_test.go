@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/yw1573/mixia-vault/internal/config"
+	"github.com/yw1573/mixia-vault/internal/session"
 )
 
 func TestRunServerInvalidAddr(t *testing.T) {
@@ -60,6 +63,76 @@ func waitHealthy(t *testing.T, url string) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("server at %s did not become healthy", url)
+}
+
+// TestRunServerLockAllOnShutdown 断言退出路径调用了 mgr.LockAll()（设计 3.1/5.1）：
+// 关停前已解锁的会话在 runServerWith 返回后必须被锁定。
+func TestRunServerLockAllOnShutdown(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	mgr := session.NewManager(10*time.Minute, time.Now)
+	cfg := config.Config{
+		Addr:               addr,
+		DataDir:            t.TempDir(),
+		IdleTimeout:        10 * time.Minute,
+		DevInsecureHeaders: true,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() { errCh <- runServerWith(ctx, cfg, mgr) }()
+	waitHealthy(t, "http://"+addr+"/api/v1/health")
+
+	client := &http.Client{Timeout: 2 * time.Second}
+	req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/api/v1/context", nil)
+	req.Header.Set("X-Debug-User-ID", "u1")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("context: %v", err)
+	}
+	var ctxBody struct {
+		CSRF string `json:"csrfToken"`
+	}
+	err = json.NewDecoder(resp.Body).Decode(&ctxBody)
+	_ = resp.Body.Close()
+	if err != nil || ctxBody.CSRF == "" {
+		t.Fatalf("decode context: csrf=%q err=%v", ctxBody.CSRF, err)
+	}
+
+	createReq, _ := http.NewRequest(http.MethodPost, "http://"+addr+"/api/v1/vault/create",
+		strings.NewReader(`{"masterPassword":"correct horse battery staple"}`))
+	createReq.Header.Set("X-Debug-User-ID", "u1")
+	createReq.Header.Set("Content-Type", "application/json")
+	createReq.Header.Set("X-CSRF-Token", ctxBody.CSRF)
+	createReq.AddCookie(&http.Cookie{Name: "mixia_csrf", Value: ctxBody.CSRF})
+	createResp, err := client.Do(createReq)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	_ = createResp.Body.Close()
+	if createResp.StatusCode != http.StatusOK {
+		t.Fatalf("create status=%d", createResp.StatusCode)
+	}
+	if !mgr.Status("u1").Unlocked {
+		t.Fatal("create 后会话应为解锁态")
+	}
+
+	cancel()
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("runServerWith returned %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("runServerWith did not shut down in time")
+	}
+	if mgr.Status("u1").Unlocked {
+		t.Fatal("退出路径未调用 LockAll：会话仍为解锁态")
+	}
 }
 
 func TestRunExitsOnInvalidConfig(t *testing.T) {
