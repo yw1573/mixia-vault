@@ -14,5 +14,5 @@ frontend:
 	cp -r web/dist/* mixiavault/rootfs_common/www/
 
 package: backend frontend
-	ugcli check
-	ugcli pack --arch all --build 1
+	ugcli check --path mixiavault
+	cd mixiavault && ugcli pack --arch all --build 1

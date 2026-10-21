@@ -7,3 +7,6 @@
 
 # 交叉编译产物（保留 .gitkeep 使其可跟踪）
 rootfs_*/bin/mixiavault
+# 前端构建产物（保留 .gitkeep 使其可跟踪）
+rootfs_common/www/*
+!rootfs_common/www/.gitkeep
