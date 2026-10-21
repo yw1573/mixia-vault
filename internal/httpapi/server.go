@@ -26,6 +26,10 @@ func New(cfg config.Config) *Server {
 	s.mux.HandleFunc("POST /api/v1/vault/lock", s.handleVaultLock)
 	s.mux.HandleFunc("POST /api/v1/vault/export", s.handleVaultExport)
 	s.mux.HandleFunc("POST /api/v1/vault/import", s.handleVaultImport)
+	s.mux.HandleFunc("GET /api/v1/groups", s.handleGroupsList)
+	s.mux.HandleFunc("POST /api/v1/groups", s.handleGroupCreate)
+	s.mux.HandleFunc("PATCH /api/v1/groups/{uuid}", s.handleGroupUpdate)
+	s.mux.HandleFunc("DELETE /api/v1/groups/{uuid}", s.handleGroupDelete)
 	s.mux.HandleFunc("/", s.handleNotFound)
 	return s
 }
