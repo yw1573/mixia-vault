@@ -124,7 +124,14 @@ func (db *DB) write() error {
 		return err
 	}
 	if err := writeAtomic(db.path, func(w io.Writer) error {
+		// 内存约定为明文；Encoder.Encode 假定 protected 值已加密（其内部先
+		// Unlock 再 Lock），直接编码会把明文当密文解开。先 Lock 对齐约定，
+		// 无论成败都要恢复明文态，避免后续读写错乱。
+		if err := db.inner.LockProtectedEntries(); err != nil {
+			return err
+		}
 		if err := gokeepasslib.NewEncoder(w).Encode(db.inner); err != nil {
+			_ = db.inner.UnlockProtectedEntries()
 			return err
 		}
 		return db.inner.UnlockProtectedEntries()

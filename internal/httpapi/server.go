@@ -30,6 +30,11 @@ func New(cfg config.Config) *Server {
 	s.mux.HandleFunc("POST /api/v1/groups", s.handleGroupCreate)
 	s.mux.HandleFunc("PATCH /api/v1/groups/{uuid}", s.handleGroupUpdate)
 	s.mux.HandleFunc("DELETE /api/v1/groups/{uuid}", s.handleGroupDelete)
+	s.mux.HandleFunc("GET /api/v1/entries", s.handleEntriesList)
+	s.mux.HandleFunc("POST /api/v1/entries", s.handleEntryCreate)
+	s.mux.HandleFunc("GET /api/v1/entries/{uuid}", s.handleEntryGet)
+	s.mux.HandleFunc("PATCH /api/v1/entries/{uuid}", s.handleEntryUpdate)
+	s.mux.HandleFunc("DELETE /api/v1/entries/{uuid}", s.handleEntryDelete)
 	s.mux.HandleFunc("/", s.handleNotFound)
 	return s
 }

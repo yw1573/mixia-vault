@@ -55,6 +55,31 @@ type EntryDetail struct {
 	Notes    string `json:"notes"`
 }
 
+type Query struct {
+	Text      string
+	GroupUUID string
+	Page      int
+	PageSize  int
+}
+
+type EntryInput struct {
+	GroupUUID string `json:"groupUuid"`
+	Title     string `json:"title"`
+	Username  string `json:"username"`
+	URL       string `json:"url"`
+	Password  string `json:"password"`
+	Notes     string `json:"notes"`
+}
+
+type EntryPatch struct {
+	GroupUUID *string `json:"groupUuid,omitempty"`
+	Title     *string `json:"title,omitempty"`
+	Username  *string `json:"username,omitempty"`
+	URL       *string `json:"url,omitempty"`
+	Password  *string `json:"password,omitempty"`
+	Notes     *string `json:"notes,omitempty"`
+}
+
 type GroupInput struct {
 	ParentUUID string `json:"parentUuid"`
 	Name       string `json:"name"`
