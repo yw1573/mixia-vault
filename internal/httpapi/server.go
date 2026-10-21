@@ -8,16 +8,20 @@ import (
 )
 
 type Server struct {
-	cfg config.Config
-	mux *http.ServeMux
+	cfg    config.Config
+	mux    *http.ServeMux
+	status vaultStatusProvider
 }
 
 func New(cfg config.Config) *Server {
 	s := &Server{cfg: cfg, mux: http.NewServeMux()}
 	s.mux.HandleFunc("/api/v1/health", s.handleHealth)
+	s.mux.HandleFunc("GET /api/v1/context", s.handleContext)
 	s.mux.HandleFunc("/", s.handleNotFound)
 	return s
 }
+
+func (s *Server) SetStatusProvider(p vaultStatusProvider) { s.status = p }
 
 func (s *Server) Handler() http.Handler {
 	return chain(s.mux,
@@ -25,7 +29,27 @@ func (s *Server) Handler() http.Handler {
 		requestIDMiddleware,
 		maxBodyMiddleware(1<<20),
 		securityHeadersMiddleware,
+		identityMiddleware(s.cfg.DevInsecureHeaders),
+		csrfMiddleware(s.cfg),
 	)
+}
+
+func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
+	u, _ := userFromContext(r.Context())
+	token := issueCSRF(w, r, s.cfg)
+	st := VaultStatus{}
+	if s.status != nil {
+		st = s.status.Status(u.ID)
+	}
+	if vaultFileExists(s.cfg.DataDir, u.ID) {
+		st.Exists = true
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"user":               u,
+		"vault":              st,
+		"csrfToken":          token,
+		"idleTimeoutSeconds": int(s.cfg.IdleTimeout.Seconds()),
+	})
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

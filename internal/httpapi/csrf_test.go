@@ -1,0 +1,295 @@
+package httpapi
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yw1573/mixia-vault/internal/config"
+)
+
+type fakeStatus struct {
+	st  VaultStatus
+	got string
+}
+
+func (f *fakeStatus) Status(userID string) VaultStatus {
+	f.got = userID
+	return f.st
+}
+
+func newCSRFTestServer() http.Handler {
+	s := New(config.Config{DataDir: "x", CookieSecure: false, DevInsecureHeaders: true})
+	s.SetStatusProvider(&fakeStatus{})
+	return s.Handler()
+}
+
+func validToken() string {
+	return strings.Repeat("t", 43)
+}
+
+func contextRequest() *http.Request {
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/context", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set("X-Debug-User-ID", "u1")
+	return req
+}
+
+type contextBody struct {
+	User              User        `json:"user"`
+	Vault             VaultStatus `json:"vault"`
+	CSRFToken         string      `json:"csrfToken"`
+	IdleTimeoutSecond int         `json:"idleTimeoutSeconds"`
+}
+
+func decodeContext(t *testing.T, rec *httptest.ResponseRecorder) contextBody {
+	t.Helper()
+	var body contextBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body %q: %v", rec.Body.String(), err)
+	}
+	return body
+}
+
+func TestContextIssuesCSRF(t *testing.T) {
+	h := newCSRFTestServer()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, contextRequest())
+	if rec.Code != 200 {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("missing csrf cookie")
+	}
+	c := cookies[0]
+	if c.Name != csrfCookieName {
+		t.Fatalf("cookie name = %q", c.Name)
+	}
+	if len(c.Value) < 32 {
+		t.Fatalf("cookie value too short: %q", c.Value)
+	}
+	if c.Path != "/" {
+		t.Fatalf("cookie path = %q", c.Path)
+	}
+	if c.SameSite != http.SameSiteStrictMode {
+		t.Fatalf("cookie same-site = %v", c.SameSite)
+	}
+	body := decodeContext(t, rec)
+	if body.CSRFToken != c.Value {
+		t.Fatalf("body token = %q, cookie = %q", body.CSRFToken, c.Value)
+	}
+	if body.User.ID != "u1" {
+		t.Fatalf("user = %+v", body.User)
+	}
+	if body.IdleTimeoutSecond != 0 {
+		t.Fatalf("idle = %d", body.IdleTimeoutSecond)
+	}
+}
+
+func TestContextIdleTimeout(t *testing.T) {
+	s := New(config.Config{DataDir: "x", DevInsecureHeaders: true, IdleTimeout: 90 * time.Second})
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, contextRequest())
+	if body := decodeContext(t, rec); body.IdleTimeoutSecond != 90 {
+		t.Fatalf("idle = %d, want 90", body.IdleTimeoutSecond)
+	}
+}
+
+func TestContextReusesValidCookie(t *testing.T) {
+	h := newCSRFTestServer()
+	token := validToken()
+	req := contextRequest()
+	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if body := decodeContext(t, rec); body.CSRFToken != token {
+		t.Fatalf("token rotated: %q", body.CSRFToken)
+	}
+	if len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("unexpected Set-Cookie: %v", rec.Result().Cookies())
+	}
+}
+
+func TestContextRotatesShortCookie(t *testing.T) {
+	h := newCSRFTestServer()
+	req := contextRequest()
+	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "short"})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	body := decodeContext(t, rec)
+	if body.CSRFToken == "short" || len(body.CSRFToken) < 32 {
+		t.Fatalf("token = %q", body.CSRFToken)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("missing rotated cookie")
+	}
+	if cookies[0].Value != body.CSRFToken {
+		t.Fatalf("cookie = %q, body = %q", cookies[0].Value, body.CSRFToken)
+	}
+}
+
+func TestContextCookieSecureFlag(t *testing.T) {
+	s := New(config.Config{DataDir: "x", CookieSecure: true, DevInsecureHeaders: true})
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, contextRequest())
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("missing cookie")
+	}
+	if !cookies[0].Secure {
+		t.Fatal("cookie should be Secure")
+	}
+	if cookies[0].HttpOnly {
+		t.Fatal("cookie must be readable by JS")
+	}
+}
+
+func TestContextUsesStatusProvider(t *testing.T) {
+	status := &fakeStatus{st: VaultStatus{Exists: true, Unlocked: true, EntryCount: 3, GroupCount: 2}}
+	s := New(config.Config{DataDir: "x", DevInsecureHeaders: true})
+	s.SetStatusProvider(status)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, contextRequest())
+	body := decodeContext(t, rec)
+	if status.got != "u1" {
+		t.Fatalf("provider user = %q", status.got)
+	}
+	if body.Vault != status.st {
+		t.Fatalf("vault = %+v", body.Vault)
+	}
+}
+
+func TestContextWithoutStatusProvider(t *testing.T) {
+	s := New(config.Config{DataDir: "x", DevInsecureHeaders: true})
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, contextRequest())
+	if body := decodeContext(t, rec); body.Vault != (VaultStatus{}) {
+		t.Fatalf("vault = %+v", body.Vault)
+	}
+}
+
+func TestContextDetectsVaultFile(t *testing.T) {
+	dir := t.TempDir()
+	uid := "u1"
+	sum := sha256.Sum256([]byte(uid))
+	path := filepath.Join(dir, "users", hex.EncodeToString(sum[:]), "vault.kdbx")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("kdbx"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := New(config.Config{DataDir: dir, DevInsecureHeaders: true})
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, contextRequest())
+	if body := decodeContext(t, rec); !body.Vault.Exists {
+		t.Fatalf("vault = %+v, want exists", body.Vault)
+	}
+}
+
+func TestContextRequiresIdentity(t *testing.T) {
+	s := New(config.Config{DataDir: "x", DevInsecureHeaders: true})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/context", nil)
+	req.RemoteAddr = "192.0.2.10:1234"
+	req.Header.Set("X-Debug-User-ID", "u1")
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	assertErrorJSON(t, rec, "E_FORBIDDEN")
+}
+
+func TestWriteRequiresCSRF(t *testing.T) {
+	h := newCSRFTestServer()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/vault/lock", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set("X-Debug-User-ID", "u1")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	assertErrorJSON(t, rec, "E_CSRF")
+}
+
+func TestWriteRejectsMismatchedCSRF(t *testing.T) {
+	h := newCSRFTestServer()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/vault/lock", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set("X-Debug-User-ID", "u1")
+	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: validToken()})
+	req.Header.Set("X-CSRF-Token", strings.Repeat("z", 43))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	assertErrorJSON(t, rec, "E_CSRF")
+}
+
+func TestWriteAcceptsMatchingCSRF(t *testing.T) {
+	h := newCSRFTestServer()
+	token := validToken()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/vault/lock", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set("X-Debug-User-ID", "u1")
+	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
+	req.Header.Set("X-CSRF-Token", token)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code == http.StatusForbidden {
+		t.Fatalf("csrf blocked matching token: %s", rec.Body.String())
+	}
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404 until route exists", rec.Code)
+	}
+}
+
+func TestCSRFExemptsHealth(t *testing.T) {
+	h := newCSRFTestServer()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/health", nil))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d", rec.Code)
+	}
+}
+
+func TestCSRFAllowsGETWithoutToken(t *testing.T) {
+	h := csrfMiddleware(config.Config{})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodHead, "/anything", nil))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d", rec.Code)
+	}
+}
+
+func TestCSRFEmptyCookieValue(t *testing.T) {
+	h := csrfMiddleware(config.Config{})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	req := httptest.NewRequest(http.MethodPost, "/anything", nil)
+	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: ""})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d", rec.Code)
+	}
+}
+
+func TestVaultFileExistsRejectsEmptyUID(t *testing.T) {
+	if vaultFileExists(t.TempDir(), "") {
+		t.Fatal("empty uid should not have a vault")
+	}
+}

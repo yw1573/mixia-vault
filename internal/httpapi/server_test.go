@@ -36,9 +36,12 @@ func TestHealthMethodNotAllowed(t *testing.T) {
 }
 
 func TestUnknownPathNotFound(t *testing.T) {
-	s := New(config.Config{DataDir: t.TempDir()})
+	s := New(config.Config{DataDir: t.TempDir(), DevInsecureHeaders: true})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/missing", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set("X-Debug-User-ID", "u1")
 	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/missing", nil))
+	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d", rec.Code)
 	}
