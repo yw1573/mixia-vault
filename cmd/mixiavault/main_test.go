@@ -62,20 +62,24 @@ func waitHealthy(t *testing.T, url string) {
 	t.Fatalf("server at %s did not become healthy", url)
 }
 
-func TestMustConfigPanicsOnInvalidEnv(t *testing.T) {
+func TestRunExitsOnInvalidConfig(t *testing.T) {
 	t.Setenv("IDLE_TIMEOUT_SECONDS", "bad")
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected panic from mustConfig")
-		}
-	}()
-	_ = mustConfig()
+	if code := run(context.Background()); code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
 }
 
-func TestMustConfigDefaults(t *testing.T) {
+func TestRunExitsOnListenFailure(t *testing.T) {
 	t.Setenv("UGAPP_DATA_DIR", t.TempDir())
-	cfg := mustConfig()
-	if cfg.Addr == "" {
-		t.Fatal("Addr is empty")
+	t.Setenv("IDLE_TIMEOUT_SECONDS", "")
+	t.Setenv("COOKIE_SECURE", "")
+
+	// 占用默认监听地址；若已被其他进程占用，run 同样会因监听失败而退出。
+	if ln, err := net.Listen("tcp", "127.0.0.1:31573"); err == nil {
+		defer ln.Close()
+	}
+
+	if code := run(context.Background()); code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
 	}
 }

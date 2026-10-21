@@ -14,7 +14,8 @@ type Server struct {
 
 func New(cfg config.Config) *Server {
 	s := &Server{cfg: cfg, mux: http.NewServeMux()}
-	s.mux.HandleFunc("GET /api/v1/health", s.handleHealth)
+	s.mux.HandleFunc("/api/v1/health", s.handleHealth)
+	s.mux.HandleFunc("/", s.handleNotFound)
 	return s
 }
 
@@ -27,8 +28,16 @@ func (s *Server) Handler() http.Handler {
 	)
 }
 
-func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "E_METHOD_NOT_ALLOWED", "方法不允许")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (s *Server) handleNotFound(w http.ResponseWriter, _ *http.Request) {
+	writeError(w, http.StatusNotFound, "E_NOT_FOUND", "接口不存在")
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

@@ -4,7 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"log/slog"
 	"net/http"
+	"runtime/debug"
+	"strconv"
+	"time"
 )
 
 type middleware func(http.Handler) http.Handler
@@ -23,8 +27,12 @@ const requestIDKey ctxKey = iota
 func requestIDMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b := make([]byte, 8)
-		_, _ = rand.Read(b)
-		id := hex.EncodeToString(b)
+		var id string
+		if _, err := rand.Read(b); err != nil {
+			id = strconv.FormatInt(time.Now().UnixNano(), 16)
+		} else {
+			id = hex.EncodeToString(b)
+		}
 		w.Header().Set("X-Request-ID", id)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestIDKey, id)))
 	})
@@ -33,7 +41,8 @@ func requestIDMiddleware(next http.Handler) http.Handler {
 func recoverMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
-			if recover() != nil {
+			if err := recover(); err != nil {
+				slog.Error("panic", "path", r.URL.Path, "err", err, "stack", string(debug.Stack()))
 				writeError(w, http.StatusInternalServerError, "E_INTERNAL", "内部错误")
 			}
 		}()
