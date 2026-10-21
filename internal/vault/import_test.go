@@ -7,12 +7,32 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/tobischo/gokeepasslib/v3"
 )
 
 func TestInspectRejectsArgon2id(t *testing.T) {
 	data := append(kdbxSignature(), 0, 0, 4, 0)
 	data = append(data, argon2idUUID...)
 	if err := InspectKDBX(data); !errors.Is(err, ErrUnsupportedKDF) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestInspectRejectsArgon2idSpecUUID(t *testing.T) {
+	// 规范字面量 9E298B19-56DB-4773-B23D-FC3EC6F0A1E6，独立于实现常量。
+	specUUID := []byte{0x9E, 0x29, 0x8B, 0x19, 0x56, 0xDB, 0x47, 0x73, 0xB2, 0x3D, 0xFC, 0x3E, 0xC6, 0xF0, 0xA1, 0xE6}
+	data := append(kdbxSignature(), 0, 0, 4, 0)
+	data = append(data, specUUID...)
+	if err := InspectKDBX(data); !errors.Is(err, ErrUnsupportedKDF) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestInspectAcceptsArgon2d(t *testing.T) {
+	data := append(kdbxSignature(), 0, 0, 4, 0)
+	data = append(data, gokeepasslib.KdfArgon2...)
+	if err := InspectKDBX(data); err != nil {
 		t.Fatalf("err = %v", err)
 	}
 }
