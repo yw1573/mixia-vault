@@ -1,0 +1,18 @@
+.PHONY: test backend frontend package
+
+test:
+	go test ./... -race -cover
+
+backend:
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o mixiavault/rootfs_amd64/bin/mixiavault ./cmd/mixiavault
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o mixiavault/rootfs_arm64/bin/mixiavault ./cmd/mixiavault
+	chmod 0755 mixiavault/rootfs_amd64/bin/mixiavault mixiavault/rootfs_arm64/bin/mixiavault
+
+frontend:
+	cd web && npm ci && npm run build
+	rm -rf mixiavault/rootfs_common/www/*
+	cp -r web/dist/* mixiavault/rootfs_common/www/
+
+package: backend frontend
+	ugcli check
+	ugcli pack --arch all --build 1
