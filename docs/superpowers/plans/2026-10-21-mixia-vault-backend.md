@@ -68,6 +68,8 @@ internal/secure/zero.go
 - Create: `go.mod`
 - Create: `internal/config/config.go`
 - Test: `internal/config/config_test.go`
+- Create: `internal/secure/zero.go`
+- Test: `internal/secure/zero_test.go`
 
 **Interfaces:**
 - Produces: `config.Config{Addr, DataDir, LogDir, IdleTimeout, CookieSecure, DevInsecureHeaders}`
@@ -189,16 +191,46 @@ func Load() (Config, error) {
 }
 ```
 
+`internal/secure/zero.go`：
+
+```go
+package secure
+
+func Zero(b []byte) {
+	for i := range b {
+		b[i] = 0
+	}
+}
+```
+
+`internal/secure/zero_test.go`：
+
+```go
+package secure
+
+import "testing"
+
+func TestZero(t *testing.T) {
+	b := []byte("secret")
+	Zero(b)
+	for _, c := range b {
+		if c != 0 {
+			t.Fatalf("not zeroed: %q", b)
+		}
+	}
+}
+```
+
 - [ ] **Step 4: 运行测试确认通过**
 
-Run: `go test ./internal/config -v`
+Run: `go test ./internal/config ./internal/secure -v`
 Expected: PASS。
 
 - [ ] **Step 5: 提交**
 
 ```bash
-git add go.mod internal/config
-git commit -m "feat(config): 添加后端配置与默认值"
+git add go.mod internal/config internal/secure
+git commit -m "feat(config): 添加后端配置、默认值与敏感字节清零"
 ```
 
 ---
@@ -3401,36 +3433,6 @@ func shuffle(b []byte) error {
 		b[i], b[j] = b[j], b[i]
 	}
 	return nil
-}
-```
-
-`internal/secure/zero.go`：
-
-```go
-package secure
-
-func Zero(b []byte) {
-	for i := range b {
-		b[i] = 0
-	}
-}
-```
-
-`internal/secure/zero_test.go`：
-
-```go
-package secure
-
-import "testing"
-
-func TestZero(t *testing.T) {
-	b := []byte("secret")
-	Zero(b)
-	for _, c := range b {
-		if c != 0 {
-			t.Fatalf("not zeroed: %q", b)
-		}
-	}
 }
 ```
 
