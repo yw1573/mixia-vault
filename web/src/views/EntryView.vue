@@ -3,16 +3,21 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError } from '../api/client'
 import { useVaultStore, type EntryDetail } from '../stores/vault'
+import { useContextStore } from '../stores/context'
+import { clearIfMatched } from '../clipboard'
 import EntryForm from '../components/EntryForm.vue'
 
 const route = useRoute()
 const router = useRouter()
 const store = useVaultStore()
+const context = useContextStore()
 const entry = ref<EntryDetail>()
 const error = ref('')
 const isNew = route.params.uuid === 'new'
 
 onMounted(async () => {
+  // 深链/刷新进入时预热 CSRF token，否则保存/删除必 403
+  try { await context.load() } catch { /* 保存时由 E_CSRF 兜底重试 */ }
   try {
     await store.loadGroups()
     if (!isNew) {
@@ -29,6 +34,7 @@ async function save(payload: Record<string, unknown>) {
   } catch (e: any) {
     if (e instanceof ApiError && e.status === 423) {
       error.value = '密码库已锁定'
+      clearIfMatched().catch(() => {})
       router.push('/unlock')
       return
     }
@@ -44,6 +50,7 @@ async function remove() {
   } catch (e: any) {
     if (e instanceof ApiError && e.status === 423) {
       error.value = '密码库已锁定'
+      clearIfMatched().catch(() => {})
       router.push('/unlock')
       return
     }

@@ -6,10 +6,13 @@ export interface Group { uuid: string; name: string; parentUuid?: string; notes?
 export interface EntrySummary { uuid: string; title: string; username: string; url: string; groupUuid: string }
 export interface EntryDetail extends EntrySummary { password: string; notes: string }
 
+export const ENTRY_PAGE_SIZE = 100
+
 export const useVaultStore = defineStore('vault', () => {
   const groups = ref<Group[]>([])
   const entries = ref<EntrySummary[]>([])
   const total = ref(0)
+  const page = ref(1)
   const query = ref('')
 
   async function loadGroups() {
@@ -17,10 +20,11 @@ export const useVaultStore = defineStore('vault', () => {
     groups.value = res.groups ?? []
   }
 
-  async function loadEntries(q = '', groupUuid = '') {
+  async function loadEntries(q = '', groupUuid = '', p = 1) {
     query.value = q
-    const res = await api<{ entries: EntrySummary[]; total: number }>(
-      `/entries?query=${encodeURIComponent(q)}&groupUuid=${encodeURIComponent(groupUuid)}&page=1&pageSize=100`,
+    page.value = p
+    const res = await api<{ entries: EntrySummary[]; total: number; page: number }>(
+      `/entries?query=${encodeURIComponent(q)}&groupUuid=${encodeURIComponent(groupUuid)}&page=${p}&pageSize=${ENTRY_PAGE_SIZE}`,
     )
     entries.value = res.entries ?? []
     total.value = res.total
@@ -48,5 +52,5 @@ export const useVaultStore = defineStore('vault', () => {
     await api(`/entries/${uuid}`, { method: 'DELETE' })
   }
 
-  return { groups, entries, total, query, loadGroups, loadEntries, createGroup, deleteGroup, createEntry, updateEntry, deleteEntry }
+  return { groups, entries, total, page, query, loadGroups, loadEntries, createGroup, deleteGroup, createEntry, updateEntry, deleteEntry }
 })
