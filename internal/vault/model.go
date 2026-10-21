@@ -55,6 +55,19 @@ type EntryDetail struct {
 	Notes    string `json:"notes"`
 }
 
+type GroupInput struct {
+	ParentUUID string `json:"parentUuid"`
+	Name       string `json:"name"`
+	Notes      string `json:"notes,omitempty"`
+	IconID     int64  `json:"iconId,omitempty"`
+}
+
+type GroupPatch struct {
+	Name   *string `json:"name,omitempty"`
+	Notes  *string `json:"notes,omitempty"`
+	IconID *int64  `json:"iconId,omitempty"`
+}
+
 var (
 	ErrWrongPassword      = errors.New("wrong password")
 	ErrCorrupt            = errors.New("corrupt kdbx")
@@ -67,6 +80,7 @@ var (
 	ErrInvalidKDFParams   = errors.New("invalid kdf parameters")
 	ErrInvalidOption      = errors.New("invalid create option")
 	ErrLocked             = errors.New("vault locked")
+	ErrNotFound           = errors.New("not found")
 )
 
 // normalizeCreateOptions 校验并填默认值；非法参数不会进入 KDF 计算。
