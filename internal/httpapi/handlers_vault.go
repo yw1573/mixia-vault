@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"unicode/utf8"
 
 	"github.com/yw1573/mixia-vault/internal/secure"
 	"github.com/yw1573/mixia-vault/internal/session"
@@ -14,9 +15,10 @@ import (
 )
 
 const (
-	minMasterPasswordLen = 8
-	// maxImportBytes 与 vault.Import 的上限保持一致。
-	maxImportBytes = 64 << 20
+	minMasterPasswordRunes = 8
+	maxMasterPasswordRunes = 1024
+	// maxImportBytes 直接引用 vault 的导入上限，避免双份常量漂移。
+	maxImportBytes = vault.MaxImportBytes
 )
 
 type kdfParams struct {
@@ -90,8 +92,8 @@ func (s *Server) handleVaultCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "E_VALIDATION", "请求无效")
 		return
 	}
-	if len(req.MasterPassword) < minMasterPasswordLen {
-		writeError(w, http.StatusBadRequest, "E_VALIDATION", "主密码至少 8 个字符")
+	if n := utf8.RuneCountInString(req.MasterPassword); n < minMasterPasswordRunes || n > maxMasterPasswordRunes {
+		writeError(w, http.StatusBadRequest, "E_VALIDATION", "主密码长度需为 8 到 1024 个字符")
 		return
 	}
 	path, err := users.VaultPath(s.cfg.DataDir, u.ID)
@@ -150,7 +152,10 @@ func (s *Server) handleVaultUnlock(w http.ResponseWriter, r *http.Request) {
 	defer secure.Zero(pw)
 	db, err := vault.Open(path, pw)
 	if err != nil {
-		s.limiter.Fail(u.ID)
+		// 只有口令错误计入退避；文件损坏/KDF 不支持等结构性错误不消耗尝试次数。
+		if errors.Is(err, vault.ErrWrongPassword) {
+			s.limiter.Fail(u.ID)
+		}
 		writeVaultError(w, err)
 		return
 	}
@@ -195,6 +200,9 @@ func (s *Server) handleVaultImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	replace := r.URL.Query().Get("replace") == "true"
+	// 改磁盘前先废弃会话：否则进行中的 Save 可能在 import 的 rename 之后
+	// 写回旧内容。导入失败时多锁一次会话可接受（用户重新解锁即可）。
+	s.sessions.Lock(u.ID)
 	// vault.Import 自带 64 MiB 上限；请求体上限由 bodyLimitMiddleware 放宽到同值。
 	err = vault.Import(path, r.Body, replace)
 	if err != nil {
@@ -206,8 +214,6 @@ func (s *Server) handleVaultImport(w http.ResponseWriter, r *http.Request) {
 		writeVaultError(w, err)
 		return
 	}
-	// 磁盘内容已变化：废弃旧内存会话，避免后续 Save 基于过期基线。
-	s.sessions.Lock(u.ID)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

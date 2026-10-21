@@ -8,8 +8,8 @@ import (
 	"os"
 )
 
-// maxImportSize 是导入 vault 的大小上限。
-const maxImportSize = 64 << 20
+// MaxImportBytes 是导入 vault 的大小上限。
+const MaxImportBytes = 64 << 20
 
 // argon2idUUID 是 KDBX 4 中 Argon2id KDF 的 UUID
 // （9E298B19-56DB-4773-B23D-FC3EC6F0A1E6）。注意 Argon2d 的 UUID 是
@@ -60,11 +60,11 @@ func inspectKDBXFile(path string) error {
 
 // Import 从 r 读取 KDBX 内容写入 path；replace 为 false 时拒绝覆盖。
 func Import(path string, r io.Reader, replace bool) error {
-	data, err := io.ReadAll(io.LimitReader(r, maxImportSize+1))
+	data, err := io.ReadAll(io.LimitReader(r, MaxImportBytes+1))
 	if err != nil {
 		return err
 	}
-	if int64(len(data)) > maxImportSize {
+	if int64(len(data)) > MaxImportBytes {
 		return ErrTooLarge
 	}
 	if err := InspectKDBX(data); err != nil {

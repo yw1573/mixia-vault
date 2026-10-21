@@ -6,10 +6,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/yw1573/mixia-vault/internal/session"
+	"github.com/yw1573/mixia-vault/internal/users"
 	"github.com/yw1573/mixia-vault/internal/vault"
 )
 
@@ -243,6 +245,85 @@ func TestVaultImportAcceptsMultiMiBBody(t *testing.T) {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	assertErrorJSON(t, rec, "E_FILE_CORRUPT")
+}
+
+// TestVaultUnlockRateLimitedByHandler 通过 handler 真实走 Open 失败路径，
+// 确保限速接线（Fail 调用）存在，而不是只依赖直接调用 Limiter。
+func TestVaultUnlockRateLimitedByHandler(t *testing.T) {
+	ts := newTestHTTP(t)
+	token := ts.context(t, "u1")
+	rec := ts.do(t, http.MethodPost, "/api/v1/vault/create", map[string]any{
+		"masterPassword": testPassword,
+		"kdfParams":      map[string]any{"iterations": 2, "memoryMiB": 64, "parallelism": 1},
+	}, "u1", token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	ts.do(t, http.MethodPost, "/api/v1/vault/lock", nil, "u1", token)
+
+	for i := 0; i < 5; i++ {
+		rec := ts.do(t, http.MethodPost, "/api/v1/vault/unlock",
+			map[string]any{"masterPassword": "wrong password"}, "u1", token)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d status=%d body=%s", i+1, rec.Code, rec.Body.String())
+		}
+	}
+	rec = ts.do(t, http.MethodPost, "/api/v1/vault/unlock",
+		map[string]any{"masterPassword": testPassword}, "u1", token)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	assertErrorJSON(t, rec, "E_RATE_LIMITED")
+	if got := rec.Header().Get("Retry-After"); got != "1" {
+		t.Fatalf("Retry-After = %q, want 1", got)
+	}
+}
+
+// TestVaultUnlockStructuralErrorNotCounted 断言结构性错误不消耗尝试次数。
+func TestVaultUnlockStructuralErrorNotCounted(t *testing.T) {
+	ts := newTestHTTP(t)
+	token := ts.context(t, "u1")
+	path, err := users.VaultPath(ts.s.cfg.DataDir, "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := users.EnsureUserDir(path); err != nil {
+		t.Fatal(err)
+	}
+	// 合法 KDBX 4 签名 + Argon2id UUID → InspectKDBX 返回 ErrUnsupportedKDF。
+	header := []byte{0x03, 0xD9, 0xA2, 0x9A, 0x67, 0xFB, 0x4B, 0xB5, 0x00, 0x00, 0x04, 0x00}
+	header = append(header, []byte{0x9E, 0x29, 0x8B, 0x19, 0x56, 0xDB, 0x47, 0x73, 0xB2, 0x3D, 0xFC, 0x3E, 0xC6, 0xF0, 0xA1, 0xE6}...)
+	if err := os.WriteFile(path, header, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 6; i++ {
+		rec := ts.do(t, http.MethodPost, "/api/v1/vault/unlock",
+			map[string]any{"masterPassword": testPassword}, "u1", token)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("attempt %d status=%d body=%s", i+1, rec.Code, rec.Body.String())
+		}
+		assertErrorJSON(t, rec, "E_UNSUPPORTED_KDF")
+	}
+}
+
+// TestVaultCreatePasswordRunes 校验按字符（rune）计数及上限。
+func TestVaultCreatePasswordRunes(t *testing.T) {
+	ts := newTestHTTP(t)
+	token := ts.context(t, "u1")
+
+	rec := ts.do(t, http.MethodPost, "/api/v1/vault/create",
+		map[string]any{"masterPassword": strings.Repeat("a", 1025)}, "u1", token)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("long password status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	assertErrorJSON(t, rec, "E_VALIDATION")
+
+	// 8 个中文字符 = 24 字节，按 rune 计数应通过长度校验。
+	rec = ts.do(t, http.MethodPost, "/api/v1/vault/create",
+		map[string]any{"masterPassword": "密码密码密码密码"}, "u2", token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("multibyte password status=%d body=%s", rec.Code, rec.Body.String())
+	}
 }
 
 func TestVaultUnlockRateLimited(t *testing.T) {

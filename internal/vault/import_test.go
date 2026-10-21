@@ -163,7 +163,7 @@ func TestImportReplaceBacksUpAndOverwrites(t *testing.T) {
 
 func TestImportTooLarge(t *testing.T) {
 	dst := filepath.Join(t.TempDir(), "vault.kdbx")
-	big := io.LimitReader(zeroReader{}, maxImportSize+1)
+	big := io.LimitReader(zeroReader{}, MaxImportBytes+1)
 	if err := Import(dst, big, false); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("err = %v", err)
 	}
