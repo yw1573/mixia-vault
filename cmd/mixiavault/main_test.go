@@ -121,6 +121,9 @@ func TestRunServerLockAllOnShutdown(t *testing.T) {
 		t.Fatal("create 后会话应为解锁态")
 	}
 
+	// Windows 上 srv.Shutdown 偶发与客户端 keep-alive 空闲连接竞态，
+	// 导致 Shutdown 等待残留连接直至超时；cancel 前先关闭空闲连接。
+	client.CloseIdleConnections()
 	cancel()
 	select {
 	case err := <-errCh:
@@ -142,17 +145,17 @@ func TestRunExitsOnInvalidConfig(t *testing.T) {
 	}
 }
 
+// TestRunExitsOnListenFailure 断言监听端口被占用时启动失败。
+// 端口在运行时取一次性临时端口，避免与其它测试或外部进程争用固定端口。
 func TestRunExitsOnListenFailure(t *testing.T) {
-	t.Setenv("UGAPP_DATA_DIR", t.TempDir())
-	t.Setenv("IDLE_TIMEOUT_SECONDS", "")
-	t.Setenv("COOKIE_SECURE", "")
-
-	// 占用默认监听地址；若已被其他进程占用，run 同样会因监听失败而退出。
-	if ln, err := net.Listen("tcp", "127.0.0.1:31573"); err == nil {
-		defer ln.Close()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
 	}
+	defer ln.Close()
 
-	if code := run(context.Background()); code != 1 {
-		t.Fatalf("exit code = %d, want 1", code)
+	cfg := config.Config{Addr: ln.Addr().String(), DataDir: t.TempDir()}
+	if err := runServerWith(context.Background(), cfg, session.NewManager(10*time.Minute, time.Now)); err == nil {
+		t.Fatal("expected listen failure")
 	}
 }
