@@ -1,0 +1,21 @@
+web/src/App.vue
+  s_1520022509e1da::t_f2150c268a3cdb 2,4,10-17,28-34
+web/src/api/client.ts
+  s_1520022509e1da::t_7adc5c3f790099 40-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3d1ec6e0c9e42dcbcec796daafb246867a0eee25",
+  "prompts": {},
+  "sessions": {
+    "s_1520022509e1da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0e342c5c-90e7-4029-9559-86de13de5666",
+        "model": "deepseek-flash"
+      },
+      "human_author": "yw1573 <yw1573@yeah,net>"
+    }
+  }
+}
