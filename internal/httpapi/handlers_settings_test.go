@@ -56,7 +56,7 @@ func TestSettingsPutPersistsAndApplies(t *testing.T) {
 }
 
 func TestSettingsPutRejectsOutOfRange(t *testing.T) {
-	for _, n := range []int{59, 86401} {
+	for _, n := range []int{29, 86401} {
 		t.Run(itoaTest(n), func(t *testing.T) {
 			h := newTestHTTP(t)
 			csrf := h.context(t, "u1")
@@ -83,7 +83,7 @@ func TestSettingsPutRejectsOutOfRange(t *testing.T) {
 
 func itoaTest(n int) string {
 	switch n {
-	case 59:
+	case 29:
 		return "too-small"
 	default:
 		return "too-large"

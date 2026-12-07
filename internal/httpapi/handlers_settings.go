@@ -20,7 +20,7 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := settings.Save(s.cfg.DataDir, st); err != nil {
 		if errors.Is(err, settings.ErrInvalid) {
-			writeError(w, http.StatusBadRequest, "E_VALIDATION", "空闲自动锁定时间必须在 60 到 86400 秒之间")
+			writeError(w, http.StatusBadRequest, "E_VALIDATION", "空闲自动锁定时间必须在 30 到 86400 秒之间")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "E_INTERNAL", "保存设置失败")

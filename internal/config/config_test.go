@@ -32,7 +32,7 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Addr != "127.0.0.1:31573" {
 		t.Fatalf("addr = %q", cfg.Addr)
 	}
-	if cfg.IdleTimeout != 10*time.Minute {
+	if cfg.IdleTimeout != 120*time.Second {
 		t.Fatalf("idle = %v", cfg.IdleTimeout)
 	}
 	if !cfg.CookieSecure {
@@ -79,7 +79,7 @@ func TestLoadValidIdleTimeout(t *testing.T) {
 }
 
 func TestLoadRejectsInvalidIdleTimeout(t *testing.T) {
-	for _, value := range []string{"abc", "59"} {
+	for _, value := range []string{"abc", "29"} {
 		t.Run(value, func(t *testing.T) {
 			clearEnv(t)
 			t.Setenv("IDLE_TIMEOUT_SECONDS", value)

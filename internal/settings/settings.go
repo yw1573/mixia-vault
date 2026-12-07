@@ -10,8 +10,8 @@ import (
 
 const (
 	// DefaultIdleTimeoutSeconds 是未配置文件或文件损坏时的空闲自动锁定秒数。
-	DefaultIdleTimeoutSeconds = 600
-	MinIdleTimeoutSeconds     = 60
+	DefaultIdleTimeoutSeconds = 120
+	MinIdleTimeoutSeconds     = 30
 	MaxIdleTimeoutSeconds     = 86400
 )
 
