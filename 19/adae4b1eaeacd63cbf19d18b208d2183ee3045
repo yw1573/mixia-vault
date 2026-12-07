@@ -1,0 +1,35 @@
+internal/httpapi/middleware.go
+  s_1520022509e1da::t_15fa52ca970d87 61-65,67
+  s_1520022509e1da::t_a9e570cd476256 66
+internal/vault/csv.go
+  s_1520022509e1da::t_817843e545d522 175,242,245
+  s_1520022509e1da::t_95e75b4451c23f 1-174,176-241,243-244,246-361
+internal/vault/csv_test.go
+  s_1520022509e1da::t_1538dccdf78828 135
+  s_1520022509e1da::t_1ff069d2ae18cf 81
+  s_1520022509e1da::t_9fedf184a00486 1-80,82-109,112-114,118-134,136-350
+  s_1520022509e1da::t_853410f19e7576 110-111,115-117
+internal/httpapi/handlers_csv.go
+  s_1520022509e1da::t_504241e467711a 1-10,14-64
+  s_1520022509e1da::t_a43717610439b7 11-13
+internal/httpapi/handlers_csv_test.go
+  s_1520022509e1da::t_b92b51d835ec88 1-148
+internal/httpapi/server.go
+  s_1520022509e1da::t_c21912d654bd08 40-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "19adae4b1eaeacd63cbf19d18b208d2183ee3045",
+  "prompts": {},
+  "sessions": {
+    "s_1520022509e1da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0e342c5c-90e7-4029-9559-86de13de5666",
+        "model": "unknown"
+      },
+      "human_author": "yw1573 <yw1573@yeah,net>"
+    }
+  }
+}
