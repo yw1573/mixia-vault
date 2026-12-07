@@ -60,9 +60,38 @@ async function remove() {
 </script>
 
 <template>
-  <main class="page">
-    <h1>{{ isNew ? '新建条目' : '编辑条目' }}</h1>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <EntryForm :entry="entry" :groups="store.groups" @save="save" @delete="remove" />
+  <main class="page entry-page">
+    <header class="page-head">
+      <button type="button" class="back" @click="router.push('/vault')">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M15 5l-7 7 7 7" />
+        </svg>
+        返回
+      </button>
+      <h1>{{ isNew ? '新建条目' : '编辑条目' }}</h1>
+      <span class="head-spacer"></span>
+    </header>
+    <p v-if="error" role="alert" class="error">{{ error }}</p>
+    <div class="entry-card">
+      <EntryForm :entry="entry" :groups="store.groups" @save="save" @delete="remove" />
+    </div>
   </main>
 </template>
+
+<style scoped>
+.entry-page {
+  max-width: 640px;
+}
+
+.head-spacer {
+  width: 62px;
+}
+
+.entry-card {
+  padding: 20px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+</style>

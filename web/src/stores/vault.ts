@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { api } from '../api/client'
 
 export interface Group { uuid: string; name: string; parentUuid?: string; notes?: string; iconId: number }
-export interface EntrySummary { uuid: string; title: string; username: string; url: string; groupUuid: string }
+export interface EntrySummary { uuid: string; title: string; username: string; url: string; groupUuid: string; createdAt?: string; modifiedAt?: string }
 export interface EntryDetail extends EntrySummary { password: string; notes: string }
 
 export const ENTRY_PAGE_SIZE = 100

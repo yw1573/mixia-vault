@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ENTRY_PAGE_SIZE, useVaultStore } from '../stores/vault'
+import { ENTRY_PAGE_SIZE, useVaultStore, type EntryDetail } from '../stores/vault'
 import { useContextStore } from '../stores/context'
-import { ApiError } from '../api/client'
+import { api, ApiError } from '../api/client'
+import { clearIfMatched } from '../clipboard'
 import GroupTree from '../components/GroupTree.vue'
 import EntryList from '../components/EntryList.vue'
+import EntryDetailPanel from '../components/EntryDetailPanel.vue'
 
 const router = useRouter()
 const context = useContextStore()
@@ -13,6 +15,7 @@ const store = useVaultStore()
 const selectedGroup = ref('')
 const search = ref('')
 const error = ref('')
+const selectedEntry = ref<EntryDetail>()
 let poll: number | undefined
 
 onMounted(async () => {
@@ -35,14 +38,28 @@ onMounted(async () => {
 
 onUnmounted(() => { if (poll) window.clearInterval(poll) })
 
-watch(selectedGroup, () => store.loadEntries(search.value, selectedGroup.value))
+watch(selectedGroup, () => {
+  selectedEntry.value = undefined
+  store.loadEntries(search.value, selectedGroup.value)
+})
 
 async function onSearch() {
+  selectedEntry.value = undefined
   await store.loadEntries(search.value, selectedGroup.value)
 }
 
 async function gotoPage(p: number) {
+  selectedEntry.value = undefined
   await store.loadEntries(search.value, selectedGroup.value, p)
+}
+
+async function openEntry(uuid: string) {
+  try {
+    selectedEntry.value = await api<EntryDetail>(`/entries/${uuid}`)
+  } catch (e: any) {
+    if (e instanceof ApiError && e.status === 423) { await goUnlock(); return }
+    error.value = e.message
+  }
 }
 
 async function onCreateGroup() {
@@ -58,30 +75,321 @@ async function onDeleteGroup(uuid: string) {
   try {
     await store.deleteGroup(uuid)
     if (selectedGroup.value === uuid) selectedGroup.value = ''
+    selectedEntry.value = undefined
     await store.loadEntries(search.value, selectedGroup.value)
   } catch (e: any) { error.value = e.message }
+}
+
+async function onSaveEntry(payload: Record<string, unknown>) {
+  if (!selectedEntry.value) return
+  error.value = ''
+  try {
+    const updated = await store.updateEntry(selectedEntry.value.uuid, payload)
+    selectedEntry.value = updated
+    await store.loadEntries(search.value, selectedGroup.value, store.page)
+  } catch (e: any) {
+    if (e instanceof ApiError && e.status === 423) { await goUnlock(); return }
+    error.value = e.message
+  }
+}
+
+async function onDeleteEntry() {
+  if (!selectedEntry.value) return
+  if (!window.confirm('删除该条目？')) return
+  error.value = ''
+  try {
+    await store.deleteEntry(selectedEntry.value.uuid)
+    selectedEntry.value = undefined
+    await store.loadEntries(search.value, selectedGroup.value, store.page)
+  } catch (e: any) {
+    if (e instanceof ApiError && e.status === 423) { await goUnlock(); return }
+    error.value = e.message
+  }
+}
+
+async function goUnlock() {
+  clearIfMatched().catch(() => {})
+  router.push('/unlock')
+}
+
+async function lock() {
+  error.value = ''
+  try {
+    await api('/vault/lock', { method: 'POST' })
+  } catch (e: any) {
+    error.value = e.message
+    return
+  }
+  await goUnlock()
 }
 </script>
 
 <template>
   <main class="vault">
-    <header>
-      <input data-testid="search" v-model="search" placeholder="搜索标题、用户名、网址" @input="onSearch" />
-      <button @click="onCreateGroup">新建分组</button>
-      <button @click="router.push('/settings')">设置</button>
+    <header class="toolbar">
+      <div class="search-box">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="6.5" />
+          <path d="m16 16 4.5 4.5" />
+        </svg>
+        <input id="vault-search" data-testid="search" v-model="search" placeholder="搜索标题、用户名、网址" @input="onSearch" />
+      </div>
+      <div class="toolbar-actions">
+        <button type="button" class="btn-primary" data-testid="new-entry" @click="router.push('/vault/entry/new')">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          新建条目
+        </button>
+        <button type="button" @click="onCreateGroup">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+            <path d="M12 11v5m-2.5-2.5h5" />
+          </svg>
+          新建分组
+        </button>
+        <button type="button" @click="router.push('/settings')">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z" />
+          </svg>
+          设置
+        </button>
+        <button type="button" @click="lock">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="10" width="16" height="10" rx="2" />
+            <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+          </svg>
+          锁定
+        </button>
+      </div>
     </header>
-    <p v-if="error" role="alert">{{ error }}</p>
+
+    <p v-if="error" role="alert" class="vault-error">{{ error }}</p>
+
     <div class="columns">
-      <GroupTree :groups="store.groups" :selected="selectedGroup" @select="selectedGroup = $event" @remove="onDeleteGroup" />
-      <section>
-        <button data-testid="new-entry" @click="router.push('/vault/entry/new')">新建条目</button>
-        <p>共 {{ store.total }} 条</p>
-        <div class="pager">
-          <button data-testid="page-prev" :disabled="store.page <= 1" @click="gotoPage(store.page - 1)">上一页</button>
-          <button data-testid="page-next" :disabled="store.page * ENTRY_PAGE_SIZE >= store.total" @click="gotoPage(store.page + 1)">下一页</button>
+      <aside class="col-tree">
+        <GroupTree :groups="store.groups" :selected="selectedGroup" @select="selectedGroup = $event" @remove="onDeleteGroup" />
+      </aside>
+
+      <section class="col-list">
+        <div class="list-head">
+          <span>共 {{ store.total }} 条</span>
+          <div class="pager">
+            <button type="button" class="btn-sm" data-testid="page-prev" :disabled="store.page <= 1" @click="gotoPage(store.page - 1)">上一页</button>
+            <button type="button" class="btn-sm" data-testid="page-next" :disabled="store.page * ENTRY_PAGE_SIZE >= store.total" @click="gotoPage(store.page + 1)">下一页</button>
+          </div>
         </div>
-        <EntryList :entries="store.entries" @select="router.push(`/vault/entry/${$event}`)" />
+        <div class="list-scroll">
+          <EntryList :entries="store.entries" :selected="selectedEntry?.uuid" @select="openEntry" />
+          <p v-if="!store.entries.length" class="list-empty">没有条目</p>
+        </div>
+      </section>
+
+      <section class="col-detail">
+        <EntryDetailPanel
+          v-if="selectedEntry"
+          :entry="selectedEntry"
+          :groups="store.groups"
+          @save="onSaveEntry"
+          @delete="onDeleteEntry"
+        />
+        <div v-else class="empty-state">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="16" rx="2" />
+            <path d="M8 9h8M8 13h5" />
+          </svg>
+          <span>选择条目查看详情</span>
+        </div>
       </section>
     </div>
   </main>
 </template>
+
+<style scoped>
+.vault {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 100vh;
+  background: var(--bg);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 50px;
+  padding: 0 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  max-width: 420px;
+  height: var(--control-h);
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--muted);
+}
+
+.search-box:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+}
+
+.search-box input {
+  flex: 1;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  outline: none;
+  box-shadow: none;
+}
+
+.search-box svg {
+  flex: none;
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.vault-error {
+  margin: 0;
+  padding: 8px 14px;
+  color: var(--danger);
+  background: #fef2f2;
+  border-bottom: 1px solid #fbd5d5;
+  font-size: 12px;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: 240px 320px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.col-tree {
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.col-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+  color: var(--muted);
+  font-size: 11px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.pager {
+  display: flex;
+  gap: 4px;
+}
+
+.list-scroll {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.list-empty {
+  padding: 28px 12px;
+  color: var(--muted);
+  text-align: center;
+  font-size: 12px;
+}
+
+.col-detail {
+  min-height: 0;
+  overflow: hidden;
+  background: var(--panel);
+}
+
+@media (max-width: 1099px) {
+  .columns {
+    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .col-tree {
+    grid-row: span 2;
+  }
+
+  .col-detail {
+    min-height: 220px;
+    max-height: 46vh;
+    border-top: 1px solid var(--border);
+  }
+}
+
+@media (max-width: 720px) {
+  .toolbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 8px 10px;
+  }
+
+  .search-box {
+    flex-basis: 100%;
+    max-width: none;
+    order: -1;
+  }
+
+  .toolbar-actions {
+    margin-left: 0;
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .columns {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto auto;
+    overflow-y: auto;
+  }
+
+  .col-tree {
+    grid-row: auto;
+    max-height: 180px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .col-list {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    max-height: 40vh;
+  }
+
+  .col-detail {
+    max-height: none;
+  }
+}
+</style>

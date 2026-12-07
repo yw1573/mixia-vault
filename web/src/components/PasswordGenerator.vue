@@ -18,17 +18,115 @@ async function generate() {
 
 <template>
   <section class="generator">
-    <h2>密码生成器</h2>
-    <label>长度 <input v-model.number="opts.length" type="number" min="8" max="128" /></label>
-    <label><input v-model="opts.lower" type="checkbox" /> 小写</label>
-    <label><input v-model="opts.upper" type="checkbox" /> 大写</label>
-    <label><input v-model="opts.digits" type="checkbox" /> 数字</label>
-    <label><input v-model="opts.symbols" type="checkbox" /> 符号</label>
-    <label><input v-model="opts.avoidRepeats" type="checkbox" /> 避免重复字符</label>
-    <label><input v-model="opts.excludeAmbiguous" type="checkbox" /> 排除易混淆字符</label>
-    <button type="button" @click="generate">生成</button>
-    <p v-if="password"><code>{{ password }}</code></p>
-    <button v-if="password" type="button" @click="emit('use', password)">使用</button>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <header class="gen-head">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1M7.7 16.3l-2.1 2.1" />
+        <circle cx="12" cy="12" r="3.4" />
+      </svg>
+      <h2>密码生成器</h2>
+    </header>
+
+    <div class="gen-grid">
+      <label class="gen-length">长度
+        <input v-model.number="opts.length" type="number" min="8" max="128" />
+      </label>
+      <label><input v-model="opts.lower" type="checkbox" /> 小写</label>
+      <label><input v-model="opts.upper" type="checkbox" /> 大写</label>
+      <label><input v-model="opts.digits" type="checkbox" /> 数字</label>
+      <label><input v-model="opts.symbols" type="checkbox" /> 符号</label>
+      <label><input v-model="opts.avoidRepeats" type="checkbox" /> 避免重复字符</label>
+      <label><input v-model="opts.excludeAmbiguous" type="checkbox" /> 排除易混淆字符</label>
+    </div>
+
+    <div class="gen-output">
+      <code v-if="password">{{ password }}</code>
+      <span v-else class="gen-placeholder">点击「生成」创建随机密码</span>
+      <button type="button" class="btn-sm" @click="generate">生成</button>
+      <button v-if="password" type="button" class="btn-sm btn-primary" @click="emit('use', password)">使用</button>
+    </div>
+
+    <p v-if="error" role="alert" class="error">{{ error }}</p>
   </section>
 </template>
+
+<style scoped>
+.generator {
+  margin: 2px 0 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: #fafbfc;
+}
+
+.gen-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  color: var(--muted);
+}
+
+.gen-head h2 {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.gen-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin-bottom: 10px;
+}
+
+.gen-grid label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #374151;
+}
+
+.gen-grid input[type="checkbox"] {
+  height: auto;
+  margin: 0;
+}
+
+.gen-length {
+  grid-column: span 2;
+}
+
+.gen-length input {
+  width: 72px;
+  margin-left: auto;
+  height: 26px;
+}
+
+.gen-length {
+  justify-content: space-between;
+}
+
+.gen-output {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.gen-output code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.gen-placeholder {
+  flex: 1;
+  color: var(--muted);
+  font-size: 12px;
+}
+</style>
