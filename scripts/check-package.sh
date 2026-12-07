@@ -6,11 +6,11 @@ case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     # Windows 文件系统无 UNIX 执行位，仅检查存在性
     test -f mixiavault/rootfs_amd64/bin/mixiavault
-    test -f mixiavault/rootfs_arm64/bin/mixiavault
+    test -f mixiavault/rootfs_amd64/bin/mixiavault-bin
     ;;
   *)
     test -x mixiavault/rootfs_amd64/bin/mixiavault
-    test -x mixiavault/rootfs_arm64/bin/mixiavault
+    test -x mixiavault/rootfs_amd64/bin/mixiavault-bin
     ;;
 esac
 test -f mixiavault/rootfs_common/www/index.html

@@ -13,6 +13,7 @@ import (
 	"github.com/yw1573/mixia-vault/internal/config"
 	"github.com/yw1573/mixia-vault/internal/httpapi"
 	"github.com/yw1573/mixia-vault/internal/session"
+	"github.com/yw1573/mixia-vault/internal/settings"
 )
 
 func main() {
@@ -33,7 +34,11 @@ func run(ctx context.Context) int {
 }
 
 func runServer(ctx context.Context, cfg config.Config) error {
-	return runServerWith(ctx, cfg, session.NewManager(cfg.IdleTimeout, time.Now))
+	mgr := session.NewManager(cfg.IdleTimeout, time.Now)
+	// 空闲超时来自应用内设置（/api/v1/settings），环境变量值仅作初值。
+	st := settings.Load(cfg.DataDir)
+	mgr.SetIdle(time.Duration(st.IdleTimeoutSeconds) * time.Second)
+	return runServerWith(ctx, cfg, mgr)
 }
 
 // runServerWith 以注入的 Manager 启动服务，便于测试断言退出时的清理行为。

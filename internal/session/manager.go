@@ -108,6 +108,20 @@ func (m *Manager) Status(userID string) Status {
 	return Status{Exists: true, Unlocked: true}
 }
 
+// SetIdle 更新空闲超时；并发安全，下一次 sweep 生效。
+func (m *Manager) SetIdle(d time.Duration) {
+	m.mu.Lock()
+	m.idle = d
+	m.mu.Unlock()
+}
+
+// Idle 返回当前空闲超时。
+func (m *Manager) Idle() time.Duration {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.idle
+}
+
 // Start 每 30 秒清理一次空闲会话，直到 ctx 取消。
 func (m *Manager) Start(ctx context.Context) {
 	t := time.NewTicker(sweepInterval)
@@ -128,6 +142,7 @@ func (m *Manager) Start(ctx context.Context) {
 func (m *Manager) sweep() {
 	now := m.now()
 	m.mu.RLock()
+	idle := m.idle
 	entries := make(map[string]*userVault, len(m.vaults))
 	for id, uv := range m.vaults {
 		entries[id] = uv
@@ -136,7 +151,7 @@ func (m *Manager) sweep() {
 
 	for id, uv := range entries {
 		uv.mu.Lock()
-		expired := now.Sub(uv.lastActivity) >= m.idle
+		expired := now.Sub(uv.lastActivity) >= idle
 		uv.mu.Unlock()
 		if !expired {
 			continue
