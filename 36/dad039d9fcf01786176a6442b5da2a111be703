@@ -1,0 +1,30 @@
+web/src/views/SettingsView.vue
+  s_1520022509e1da::t_3bb4227574ddf5 2,6,11,17-47,55-58
+  s_1520022509e1da::t_0254afda8357d3 116-144,155-163,165-187
+  s_1520022509e1da::t_6c21673a2b921d 256-266,268-296
+  s_1520022509e1da::t_199492823b4204 81-82,86
+  s_1520022509e1da::t_55955159f6b923 267
+  s_1520022509e1da::t_271cc7f9149bfc 145-154
+  s_1520022509e1da::t_606b7a0b333920 164
+  s_1520022509e1da::t_907d0c0d9b4cad 374-413
+web/src/views/settings.test.ts
+  s_1520022509e1da::t_e9f7084d73abba 36-55,62-66
+  s_1520022509e1da::t_bc8a1c8f260dc6 117-171
+  s_1520022509e1da::t_002e7c0f6c7980 67-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "36dad039d9fcf01786176a6442b5da2a111be703",
+  "prompts": {},
+  "sessions": {
+    "s_1520022509e1da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0e342c5c-90e7-4029-9559-86de13de5666",
+        "model": "deepseek-flash"
+      },
+      "human_author": "yw1573 <yw1573@yeah,net>"
+    }
+  }
+}
