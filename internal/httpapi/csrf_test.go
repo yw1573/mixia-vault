@@ -33,6 +33,39 @@ func validToken() string {
 	return strings.Repeat("t", 43)
 }
 
+// TestCSRFHeaderOnlyWhenCookieMissing 覆盖 WebView/宿主不转发 Cookie 的场景：
+// 请求头携带 /context 签发过的令牌、但无 Cookie 时，写操作应当放行；
+// 伪造令牌仍返回 403。
+func TestCSRFHeaderOnlyWhenCookieMissing(t *testing.T) {
+	h := newTestHTTP(t)
+	csrf := h.context(t, "u1")
+	if csrf == "" {
+		t.Fatal("missing csrf token")
+	}
+
+	// 无 Cookie、头带已签发令牌 → 放行
+	req, _ := http.NewRequest(http.MethodPost, h.ts.URL+"/api/v1/vault/lock", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set("X-Debug-User-ID", "u1")
+	req.Header.Set("X-CSRF-Token", csrf)
+	rec := httptest.NewRecorder()
+	h.ts.Config.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("header-only token status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 伪造令牌 → 403
+	req2, _ := http.NewRequest(http.MethodPost, h.ts.URL+"/api/v1/vault/lock", nil)
+	req2.RemoteAddr = "127.0.0.1:1234"
+	req2.Header.Set("X-Debug-User-ID", "u1")
+	req2.Header.Set("X-CSRF-Token", strings.Repeat("x", 43))
+	rec2 := httptest.NewRecorder()
+	h.ts.Config.Handler.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusForbidden {
+		t.Fatalf("forged token status = %d, want 403", rec2.Code)
+	}
+}
+
 func contextRequest() *http.Request {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/context", nil)
 	req.RemoteAddr = "127.0.0.1:1234"
@@ -104,6 +137,11 @@ func TestContextIdleTimeout(t *testing.T) {
 func TestContextReusesValidCookie(t *testing.T) {
 	h := newCSRFTestServer()
 	token := validToken()
+	// 浏览器携带的旧令牌在 /context 时登记为已签发
+	r1 := contextRequest()
+	r1.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
+	h.ServeHTTP(httptest.NewRecorder(), r1)
+
 	req := contextRequest()
 	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
 	rec := httptest.NewRecorder()

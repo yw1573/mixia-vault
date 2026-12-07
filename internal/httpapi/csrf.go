@@ -32,13 +32,19 @@ func csrfMiddleware(cfg config.Config) middleware {
 				next.ServeHTTP(w, r)
 				return
 			}
-			c, err := r.Cookie(csrfCookieName)
-			if err != nil || c.Value == "" {
+			// 双提交：Cookie 与请求头一致即通过。Cookie 缺失时（某些宿主/WebView
+			// 不转发 Cookie），退化为校验令牌由本服务签发且在有效期内。
+			h := r.Header.Get("X-CSRF-Token")
+			if h == "" {
 				writeError(w, http.StatusForbidden, "E_CSRF", "CSRF 校验失败")
 				return
 			}
-			h := r.Header.Get("X-CSRF-Token")
-			if subtle.ConstantTimeCompare([]byte(h), []byte(c.Value)) != 1 {
+			if c, err := r.Cookie(csrfCookieName); err == nil && c.Value != "" {
+				if subtle.ConstantTimeCompare([]byte(h), []byte(c.Value)) != 1 {
+					writeError(w, http.StatusForbidden, "E_CSRF", "CSRF 校验失败")
+					return
+				}
+			} else if !issuedTokens.Valid(h) {
 				writeError(w, http.StatusForbidden, "E_CSRF", "CSRF 校验失败")
 				return
 			}
@@ -48,12 +54,15 @@ func csrfMiddleware(cfg config.Config) middleware {
 }
 
 func issueCSRF(w http.ResponseWriter, r *http.Request, cfg config.Config) string {
+	// 复用浏览器带来的令牌（不轮换，避免多标签页互相失效），并登记为已签发。
 	if c, err := r.Cookie(csrfCookieName); err == nil && len(c.Value) >= 32 {
+		issuedTokens.Add(c.Value)
 		return c.Value
 	}
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)
 	token := base64.RawURLEncoding.EncodeToString(b)
+	issuedTokens.Add(token)
 	http.SetCookie(w, &http.Cookie{
 		Name:     csrfCookieName,
 		Value:    token,
