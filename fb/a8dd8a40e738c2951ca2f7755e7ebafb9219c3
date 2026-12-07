@@ -1,0 +1,36 @@
+internal/httpapi/handlers_settings_test.go
+  s_1520022509e1da::t_a69e92878a19f4 86
+  s_1520022509e1da::t_e67be694df618e 59
+internal/settings/settings_test.go
+  s_1520022509e1da::t_a10c57c665bb03 32
+  s_1520022509e1da::t_55487c2ef0686b 62
+internal/config/config_test.go
+  s_1520022509e1da::t_b3516512c539db 35
+  s_1520022509e1da::t_e385d019b47618 82
+internal/session/manager.go
+  s_1520022509e1da::t_675e612ecdf779 125
+  s_1520022509e1da::t_5dc085af0d9fc5 15-16
+internal/httpapi/handlers_settings.go
+  s_1520022509e1da::t_410bd2a705096c 23
+internal/config/config.go
+  s_1520022509e1da::t_d72dc64a7b758e 32
+  s_1520022509e1da::t_6b83817abdbdad 24
+internal/settings/settings.go
+  s_1520022509e1da::t_2356b5e18f798f 13-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fba8dd8a40e738c2951ca2f7755e7ebafb9219c3",
+  "prompts": {},
+  "sessions": {
+    "s_1520022509e1da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0e342c5c-90e7-4029-9559-86de13de5666",
+        "model": "deepseek-flash"
+      },
+      "human_author": "yw1573 <yw1573@yeah,net>"
+    }
+  }
+}
