@@ -37,6 +37,22 @@ async function refreshCSRF(): Promise<void> {
   if (body?.csrfToken) setCSRFToken(body.csrfToken)
 }
 
+// 页面卸载（关闭应用窗口/关闭标签页）时尽力锁定后端会话。
+// keepalive 让请求在页面销毁后继续发送；失败静默，不影响关闭流程。
+export async function lockOnExit(): Promise<void> {
+  try {
+    const headers = await authHeaders()
+    await fetch('/api/v1/vault/lock', {
+      method: 'POST',
+      headers,
+      credentials: 'same-origin',
+      keepalive: true,
+    })
+  } catch {
+    /* 退出路径无法重试 */
+  }
+}
+
 export async function apiRaw(path: string, init: RequestInit = {}) {
   const headers = await authHeaders()
   const res = await fetch(`/api/v1${path}`, { ...init, headers, credentials: 'same-origin' })
