@@ -14,6 +14,8 @@ const props = defineProps<{
 const emit = defineEmits<{ select: [uuid: string]; remove: [uuid: string] }>()
 const children = computed(() => props.childrenOf(props.group.uuid))
 const active = computed(() => props.selected === props.group.uuid)
+// 根分组统一显示为小写 root（兼容旧库里存量的 "Root"）
+const displayName = computed(() => (props.readonly ? props.group.name.toLowerCase() : props.group.name))
 </script>
 
 <template>
@@ -27,7 +29,7 @@ const active = computed(() => props.selected === props.group.uuid)
         <svg class="folder" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
         </svg>
-        <span class="name">{{ group.name }}</span>
+        <span class="name">{{ displayName }}</span>
       </button>
       <button v-if="!readonly" type="button" class="remove" title="删除分组" @click.stop="emit('remove', group.uuid)">
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
