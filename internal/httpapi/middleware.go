@@ -58,8 +58,13 @@ func bodyLimitMiddleware(defaultLimit, importLimit int64) middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			limit := defaultLimit
-			if r.Method == http.MethodPost && r.URL.Path == "/api/v1/vault/import" {
-				limit = importLimit
+			if r.Method == http.MethodPost {
+				switch r.URL.Path {
+				case "/api/v1/vault/import":
+					limit = importLimit
+				case "/api/v1/import/csv":
+					limit = maxCSVImportBytes
+				}
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 			next.ServeHTTP(w, r)
