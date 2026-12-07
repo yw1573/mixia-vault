@@ -1,0 +1,22 @@
+internal/httpapi/csrf.go
+  s_1520022509e1da::t_1286eada9bccd1 61,67-79
+  s_1520022509e1da::t_4bbcb5b8e24748 9
+internal/httpapi/csrf_test.go
+  s_1520022509e1da::t_8a19c09ca59fae 139-183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f9e53c72abcf344aee5c61a363f5fe5858188fd2",
+  "prompts": {},
+  "sessions": {
+    "s_1520022509e1da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0e342c5c-90e7-4029-9559-86de13de5666",
+        "model": "deepseek-flash"
+      },
+      "human_author": "yw1573 <yw1573@yeah,net>"
+    }
+  }
+}
