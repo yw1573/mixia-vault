@@ -136,19 +136,51 @@ func TestContextRotatesShortCookie(t *testing.T) {
 }
 
 func TestContextCookieSecureFlag(t *testing.T) {
-	s := New(config.Config{DataDir: "x", CookieSecure: true, DevInsecureHeaders: true})
-	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, contextRequest())
-	cookies := rec.Result().Cookies()
-	if len(cookies) == 0 {
-		t.Fatal("missing cookie")
-	}
-	if !cookies[0].Secure {
-		t.Fatal("cookie should be Secure")
-	}
-	if cookies[0].HttpOnly {
-		t.Fatal("cookie must be readable by JS")
-	}
+	t.Run("https request sets Secure", func(t *testing.T) {
+		s := New(config.Config{DataDir: "x", CookieSecure: true, DevInsecureHeaders: true})
+		rec := httptest.NewRecorder()
+		req := contextRequest()
+		req.Header.Set("X-Forwarded-Proto", "https")
+		s.Handler().ServeHTTP(rec, req)
+		cookies := rec.Result().Cookies()
+		if len(cookies) == 0 {
+			t.Fatal("missing cookie")
+		}
+		if !cookies[0].Secure {
+			t.Fatal("cookie should be Secure over HTTPS")
+		}
+		if cookies[0].HttpOnly {
+			t.Fatal("cookie must be readable by JS")
+		}
+	})
+
+	t.Run("plain http request omits Secure", func(t *testing.T) {
+		s := New(config.Config{DataDir: "x", CookieSecure: true, DevInsecureHeaders: true})
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, contextRequest())
+		cookies := rec.Result().Cookies()
+		if len(cookies) == 0 {
+			t.Fatal("missing cookie")
+		}
+		if cookies[0].Secure {
+			t.Fatal("cookie must not be Secure over plain HTTP, browsers would drop it")
+		}
+	})
+
+	t.Run("explicit disable wins", func(t *testing.T) {
+		s := New(config.Config{DataDir: "x", CookieSecure: false, DevInsecureHeaders: true})
+		rec := httptest.NewRecorder()
+		req := contextRequest()
+		req.Header.Set("X-Forwarded-Proto", "https")
+		s.Handler().ServeHTTP(rec, req)
+		cookies := rec.Result().Cookies()
+		if len(cookies) == 0 {
+			t.Fatal("missing cookie")
+		}
+		if cookies[0].Secure {
+			t.Fatal("cookie should not be Secure when explicitly disabled")
+		}
+	})
 }
 
 func TestContextUsesStatusProvider(t *testing.T) {

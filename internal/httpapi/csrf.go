@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/yw1573/mixia-vault/internal/config"
 	"github.com/yw1573/mixia-vault/internal/users"
@@ -57,10 +58,23 @@ func issueCSRF(w http.ResponseWriter, r *http.Request, cfg config.Config) string
 		Name:     csrfCookieName,
 		Value:    token,
 		Path:     "/",
-		Secure:   cfg.CookieSecure,
+		Secure:   secureCookie(cfg, r),
 		SameSite: http.SameSiteStrictMode,
 	})
 	return token
+}
+
+// secureCookie 仅在实际使用 HTTPS 时设置 Secure 标志。
+// UGOS 可能通过 HTTP 提供应用页面，此时 Secure Cookie 会被浏览器丢弃，
+// 导致 CSRF 双提交失败；HTTPS（直连 TLS 或网关转发 X-Forwarded-Proto）时保持 Secure。
+func secureCookie(cfg config.Config, r *http.Request) bool {
+	if !cfg.CookieSecure {
+		return false
+	}
+	if r.TLS != nil {
+		return true
+	}
+	return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
 // vaultFileExists 按 users.VaultPath 推导库文件并检查存在性。
