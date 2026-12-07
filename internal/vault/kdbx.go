@@ -54,7 +54,7 @@ func Create(path string, password []byte, opts CreateOptions) (*DB, error) {
 	fh.EncryptionIV = iv
 
 	root := gokeepasslib.NewGroup()
-	root.Name = "Root"
+	root.Name = "root"
 	db.Content.Root = &gokeepasslib.RootData{Groups: []gokeepasslib.Group{root}}
 
 	v := &DB{inner: db, path: path}

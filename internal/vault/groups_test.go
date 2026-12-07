@@ -82,7 +82,7 @@ func TestGroupsListsRootGroupAndNilTimes(t *testing.T) {
 	if len(groups) != 2 {
 		t.Fatalf("groups = %+v", groups)
 	}
-	if groups[0].Name != "Root" || groups[0].ParentUUID != "" {
+	if groups[0].Name != "root" || groups[0].ParentUUID != "" {
 		t.Fatalf("root = %+v", groups[0])
 	}
 	if groups[1].Name != "NoTimes" || groups[1].CreatedAt != "" || groups[1].ModifiedAt != "" {
