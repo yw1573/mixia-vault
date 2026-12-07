@@ -1,2 +1,6 @@
 # Playwright E2E 后端数据目录（web/playwright.config.ts）
 .e2e-data/
+
+# Claude Code / Superpowers 本地工作区
+.claude/
+.superpowers/

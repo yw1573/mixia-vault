@@ -3,7 +3,6 @@ app_id: com.yw1573.mixiavault
 version: 0.1.0
 support_arch:
   - amd64
-  - arm64
 product_series:
   - nasync
 supports:
@@ -12,18 +11,25 @@ supports:
 is_docker_app: false
 port: 31573
 # 应用后端服务的启动命令，包含后端服务可执行文件路径（相对于应用安装目录）和命令行参数。
+# 注意：UGOS systemd 单元使用沙箱（TemporaryFileSystem=/:ro，未挂载 /bin），
+# shell 脚本因 shebang 找不到 /bin/sh 会以 status=203/EXEC 失败，因此必须直接启动 ELF 二进制。
 start_cmd: bin/mixiavault --port=31573
+
 # 应用需要系统网关代理的 HTTP 请求路径前缀，用于将前端请求转发到后端服务。
 # 例如设置为 api/v1，则所有以 /api/v1/ 开头的请求都会被转发到后端服务。
 proxy_path: api/v1
 open_type: inner
+
 # 是否支持用户授权访问个人文件夹和共享文件夹。
 allow_add_access_path: false
+
 # 是否支持迁移安装目录。
 support_migration: true
+
 tag_types:
-  - utility
   - security
+  - utility
+
 depend_fw_version: 1.13.0.0000
 # 隐私政策链接
 privacy_policy_link:
@@ -50,16 +56,3 @@ i18n:
     author: yw1573
     official: https://github.com/yw1573/mixia-vault
     help: https://github.com/yw1573/mixia-vault
-
-# 应用设置页可配置项；代码按 IDLE_TIMEOUT_SECONDS 读取，缺省 600 秒兜底。
-parameters:
-  - key: IDLE_TIMEOUT_SECONDS
-    type: number
-    required: false
-    i18n:
-      zh-CN:
-        name: 空闲自动锁定秒数
-        description: 闲置多少秒后自动锁定密码库，默认 600，修改后重启应用生效。
-      en-US:
-        name: Idle auto-lock seconds
-        description: Seconds of inactivity before the vault auto-locks automatically, default 600, effective after the app restarts.
