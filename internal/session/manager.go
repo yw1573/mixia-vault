@@ -12,8 +12,8 @@ import (
 // ErrLocked 表示用户没有可用的已解锁 vault 会话。
 var ErrLocked = errors.New("vault locked")
 
-// sweepInterval 是空闲会话检查周期。
-const sweepInterval = 30 * time.Second
+// sweepInterval 是空闲会话检查周期；越小越接近精确的空闲锁定时间。
+const sweepInterval = 2 * time.Second
 
 type Status struct {
 	Exists     bool
@@ -122,7 +122,7 @@ func (m *Manager) Idle() time.Duration {
 	return m.idle
 }
 
-// Start 每 30 秒清理一次空闲会话，直到 ctx 取消。
+// Start 定期清理空闲会话，直到 ctx 取消。
 func (m *Manager) Start(ctx context.Context) {
 	t := time.NewTicker(sweepInterval)
 	defer t.Stop()

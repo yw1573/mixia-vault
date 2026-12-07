@@ -21,7 +21,7 @@ func Load() (Config, error) {
 		Addr:         "127.0.0.1:31573",
 		DataDir:      os.Getenv("UGAPP_DATA_DIR"),
 		LogDir:       os.Getenv("UGAPP_LOG_DIR"),
-		IdleTimeout:  10 * time.Minute,
+		IdleTimeout:  120 * time.Second,
 		CookieSecure: true,
 	}
 	if cfg.DataDir == "" {
@@ -29,7 +29,7 @@ func Load() (Config, error) {
 	}
 	if v := os.Getenv("IDLE_TIMEOUT_SECONDS"); v != "" {
 		n, err := strconv.Atoi(v)
-		if err != nil || n < 60 {
+		if err != nil || n < 30 {
 			return Config{}, fmt.Errorf("invalid IDLE_TIMEOUT_SECONDS %q", v)
 		}
 		cfg.IdleTimeout = time.Duration(n) * time.Second

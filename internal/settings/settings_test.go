@@ -29,7 +29,7 @@ func TestLoadCorruptReturnsDefault(t *testing.T) {
 }
 
 func TestLoadOutOfRangeReturnsDefault(t *testing.T) {
-	for _, n := range []int{0, 59, 86401} {
+	for _, n := range []int{0, 29, 86401} {
 		dir := t.TempDir()
 		writeFile(t, dir, `{"idleTimeoutSeconds":`+itoa(n)+`}`)
 		if got := Load(dir); got.IdleTimeoutSeconds != DefaultIdleTimeoutSeconds {
@@ -59,7 +59,7 @@ func TestSaveThenLoad(t *testing.T) {
 }
 
 func TestSaveRejectsOutOfRange(t *testing.T) {
-	for _, n := range []int{59, 86401} {
+	for _, n := range []int{29, 86401} {
 		dir := t.TempDir()
 		if err := Save(dir, Settings{IdleTimeoutSeconds: n}); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("Save(%d) err = %v, want ErrInvalid", n, err)
