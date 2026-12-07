@@ -83,7 +83,7 @@ describe('SettingsView idle timeout', () => {
     await wrapper.find('[data-testid="idle-seconds"]').setValue(10)
     await saveButton(wrapper).trigger('click')
 
-    expect(wrapper.text()).toContain('请输入 60 到 86400 之间的整数')
+    expect(wrapper.text()).toContain('请输入 30 到 86400 之间的整数')
     expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'PUT')).toBe(false)
   })
 })
