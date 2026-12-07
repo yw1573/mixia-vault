@@ -8,6 +8,9 @@ import { clearIfMatched } from '../clipboard'
 import GroupTree from '../components/GroupTree.vue'
 import EntryList from '../components/EntryList.vue'
 import EntryDetailPanel from '../components/EntryDetailPanel.vue'
+import { useIdleCountdown } from '../composables/useIdleCountdown'
+
+const idle = useIdleCountdown()
 
 const router = useRouter()
 const context = useContextStore()
@@ -42,6 +45,9 @@ watch(selectedGroup, () => {
   selectedEntry.value = undefined
   store.loadEntries(search.value, selectedGroup.value)
 })
+
+// 前端倒计时归零时主动锁定，避免"显示 0 但仍未锁定"的窗口
+watch(() => idle.expired.value, (v) => { if (v) lock() })
 
 async function onSearch() {
   selectedEntry.value = undefined
@@ -203,6 +209,17 @@ async function lock() {
         </div>
       </section>
     </div>
+
+    <footer class="statusbar" data-testid="statusbar">
+      <span class="stat">总条目 <strong data-testid="entry-total">{{ store.total }}</strong></span>
+      <span class="stat">
+        <span class="lock-label">自动锁定</span>
+        <span class="progress" role="progressbar" :aria-valuenow="Math.round(idle.progressPercent())" aria-valuemin="0" aria-valuemax="100">
+          <span class="progress-fill" :class="idle.stateClass()" :style="{ width: idle.progressPercent() + '%' }"></span>
+        </span>
+        <span class="countdown" data-testid="idle-countdown">{{ idle.formatRemaining() }}</span>
+      </span>
+    </footer>
   </main>
 </template>
 
@@ -280,6 +297,59 @@ async function lock() {
   grid-template-columns: 240px 320px minmax(0, 1fr);
   flex: 1;
   min-height: 0;
+}
+
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  height: 30px;
+  padding: 0 14px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+  flex: none;
+}
+
+.statusbar .stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.statusbar strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.lock-label {
+  white-space: nowrap;
+}
+
+.progress {
+  position: relative;
+  width: 160px;
+  height: 6px;
+  border-radius: 3px;
+  background: #eef0f3;
+  overflow: hidden;
+}
+
+.progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.4s linear, background-color 0.3s ease;
+}
+
+.progress-fill.ok { background: #22c55e; }
+.progress-fill.warn { background: #f59e0b; }
+.progress-fill.danger { background: #dc2626; }
+
+.countdown {
+  min-width: 48px;
+  font-variant-numeric: tabular-nums;
 }
 
 .col-tree {

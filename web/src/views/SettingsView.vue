@@ -8,7 +8,7 @@ import { clearIfMatched } from '../clipboard'
 const router = useRouter()
 const context = useContextStore()
 const copySeconds = ref(Number(localStorage.getItem('copySeconds') ?? '10'))
-const idleSeconds = ref(600)
+const idleSeconds = ref(120)
 const idleError = ref('')
 const idleSaved = ref('')
 const error = ref('')
@@ -25,8 +25,8 @@ async function saveIdle() {
   idleError.value = ''
   idleSaved.value = ''
   const n = Number(idleSeconds.value)
-  if (!Number.isInteger(n) || n < 60 || n > 86400) {
-    idleError.value = '请输入 60 到 86400 之间的整数'
+  if (!Number.isInteger(n) || n < 30 || n > 86400) {
+    idleError.value = '请输入 30 到 86400 之间的整数'
     return
   }
   try {
@@ -113,13 +113,13 @@ async function lock() {
             id="idle-seconds"
             v-model.number="idleSeconds"
             type="number"
-            min="60"
+            min="30"
             max="86400"
             data-testid="idle-seconds"
           />
           <button type="button" @click="saveIdle">保存</button>
         </div>
-        <p class="hint">范围 60–86400 秒，默认 600，修改后立即生效。</p>
+        <p class="hint">范围 30–86400 秒，默认 120，修改后立即生效。</p>
         <p v-if="idleError" role="alert" class="error">{{ idleError }}</p>
         <p v-if="idleSaved" role="status" class="saved">{{ idleSaved }}</p>
       </section>
