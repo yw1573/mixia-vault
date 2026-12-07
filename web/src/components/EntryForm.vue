@@ -43,26 +43,86 @@ async function copyPassword() {
 
 <template>
   <form class="entry-form" @submit.prevent="submit">
-    <label>分组
-      <select v-model="form.groupUuid">
+    <div class="field">
+      <label for="entry-group">分组</label>
+      <select id="entry-group" v-model="form.groupUuid">
         <option v-for="g in groups" :key="g.uuid" :value="g.uuid">{{ g.name }}</option>
       </select>
-    </label>
-    <label>标题 <input data-testid="title" v-model="form.title" required /></label>
-    <label>用户名 <input data-testid="username" v-model="form.username" /></label>
-    <label>网址 <input data-testid="url" v-model="form.url" /></label>
-    <label>密码
-      <span class="password-row">
-        <input data-testid="password" v-model="form.password" :type="show ? 'text' : 'password'" />
-        <button type="button" @click="show = !show">{{ show ? '隐藏' : '显示' }}</button>
-        <button type="button" @click="copyPassword">复制</button>
-      </span>
-    </label>
+    </div>
+    <div class="field">
+      <label for="entry-title">标题</label>
+      <input id="entry-title" data-testid="title" v-model="form.title" required />
+    </div>
+    <div class="field">
+      <label for="entry-username">用户名</label>
+      <input id="entry-username" data-testid="username" v-model="form.username" />
+    </div>
+    <div class="field">
+      <label for="entry-url">网址</label>
+      <input id="entry-url" data-testid="url" v-model="form.url" />
+    </div>
+    <div class="field">
+      <label for="entry-password">密码</label>
+      <div class="password-row">
+        <input id="entry-password" data-testid="password" v-model="form.password" :type="show ? 'text' : 'password'" />
+        <button type="button" title="显示/隐藏密码" @click="show = !show">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+            <circle cx="12" cy="12" r="2.8" />
+          </svg>
+          <span>{{ show ? '隐藏' : '显示' }}</span>
+        </button>
+        <button type="button" title="复制密码" @click="copyPassword">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="9" width="11" height="11" rx="2" />
+            <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+          </svg>
+          <span>复制</span>
+        </button>
+      </div>
+    </div>
     <PasswordGenerator @use="form.password = $event" />
-    <label>备注 <textarea v-model="form.notes" rows="4"></textarea></label>
+    <div class="field">
+      <label for="entry-notes">备注</label>
+      <textarea id="entry-notes" v-model="form.notes" rows="4"></textarea>
+    </div>
     <div class="actions">
-      <button type="submit">保存</button>
-      <button v-if="entry" type="button" class="danger" @click="emit('delete')">删除</button>
+      <button type="submit" class="btn-primary">保存</button>
+      <button v-if="entry" type="button" class="btn-danger" @click="emit('delete')">删除</button>
     </div>
   </form>
 </template>
+
+<style scoped>
+.entry-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.password-row {
+  display: flex;
+  gap: 6px;
+}
+
+.password-row input {
+  flex: 1;
+}
+
+.password-row button span {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .password-row button span {
+    display: inline;
+  }
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+</style>
