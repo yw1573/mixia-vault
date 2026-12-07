@@ -33,10 +33,37 @@ function stubFetch(idle: number) {
         headers: { 'Content-Type': 'application/json' },
       })
     }
+    if (url === '/api/v1/groups') {
+      return new Response(JSON.stringify({
+        groups: [
+          { uuid: 'root-1', name: 'Root', iconId: 0 },
+          { uuid: 'g-work', name: 'Work', parentUuid: 'root-1', iconId: 0 },
+        ],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (url.startsWith('/api/v1/export/csv')) {
+      return new Response('Group,Title\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="vault.csv"' },
+      })
+    }
+    if (url.startsWith('/api/v1/import/csv')) {
+      return new Response(JSON.stringify({ imported: 2, skipped: 1, failed: 0, createdGroups: 1 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
     return new Response('{}', { status: 404 })
   })
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
+}
+
+// jsdom 未实现下载相关 API，替换为无副作用桩
+function stubDownload() {
+  Object.defineProperty(URL, 'createObjectURL', { value: vi.fn(() => 'blob:mock'), configurable: true })
+  Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true })
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 }
 
 function mountView() {
@@ -85,5 +112,60 @@ describe('SettingsView idle timeout', () => {
 
     expect(wrapper.text()).toContain('请输入 30 到 86400 之间的整数')
     expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'PUT')).toBe(false)
+  })
+})
+
+describe('SettingsView CSV', () => {
+  beforeEach(() => {
+    setCSRFToken('csrf-1')
+    setTokenProvider(async () => '')
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    stubDownload()
+  })
+
+  it('exports CSV with includePassword=1 after confirmation', async () => {
+    const fetchMock = stubFetch(600)
+    const confirmMock = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const wrapper = mountView()
+
+    await wrapper.find('[data-testid="include-password"]').setValue(true)
+    const exportButton = wrapper.findAll('button').find((b) => b.text() === '导出 CSV')!
+    await exportButton.trigger('click')
+
+    await vi.waitFor(() => {
+      const call = fetchMock.mock.calls.find((c) => String(c[0]).startsWith('/api/v1/export/csv'))
+      expect(call).toBeTruthy()
+      expect(String(call![0])).toBe('/api/v1/export/csv?includePassword=1')
+    })
+    expect(confirmMock).toHaveBeenCalledWith('导出的 CSV 包含明文密码，请妥善保管。继续？')
+  })
+
+  it('imports CSV with selected strategy and file body', async () => {
+    const fetchMock = stubFetch(600)
+    const wrapper = mountView()
+
+    await vi.waitFor(() => {
+      expect(fetchMock.mock.calls.some((c) => String(c[0]) === '/api/v1/groups')).toBe(true)
+    })
+
+    const csv = 'Group,Title,Username,Password\nRoot,Example,alice,secret\n'
+    const file = new File([csv], 'entries.csv', { type: 'text/csv' })
+    const input = wrapper.find('[data-testid="import-file"]')
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+
+    await wrapper.find('[data-testid="import-strategy"]').setValue('overwrite')
+    await wrapper.find('[data-testid="import-csv"]').trigger('click')
+
+    await vi.waitFor(() => {
+      const call = fetchMock.mock.calls.find((c) => String(c[0]).startsWith('/api/v1/import/csv'))
+      expect(call).toBeTruthy()
+      expect(String(call![0])).toContain('strategy=overwrite')
+      expect((call![1] as RequestInit).body).toBe(csv)
+    })
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('已导入 2 条，跳过 1 条，失败 0 条，新建分组 1 个')
+    })
   })
 })
