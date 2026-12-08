@@ -16,8 +16,9 @@ test('create vault, add group and entry, lock and unlock', async ({ page }) => {
   await page.getByRole('button', { name: '创建' }).click()
   await expect(page).toHaveURL(/#\/vault/)
 
-  page.once('dialog', (d) => d.accept('Work'))
   await page.getByRole('button', { name: '新建分组' }).click()
+  await page.getByTestId('dialog-input').fill('Work')
+  await page.getByTestId('dialog-confirm').click()
 
   await page.getByTestId('new-entry').click()
   await page.getByTestId('title').fill('GitHub')

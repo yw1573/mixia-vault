@@ -5,6 +5,7 @@ import { api, apiRaw, ApiError } from '../api/client'
 import { useContextStore } from '../stores/context'
 import { useVaultStore } from '../stores/vault'
 import { clearIfMatched } from '../clipboard'
+import { dialog } from '../dialog'
 
 const router = useRouter()
 const context = useContextStore()
@@ -115,7 +116,15 @@ async function exportVault() {
 
 async function exportCSV() {
   error.value = ''
-  if (includePassword.value && !window.confirm('导出的 CSV 包含明文密码，请妥善保管。继续？')) return
+  if (includePassword.value) {
+    const ok = await dialog.confirm({
+      title: '导出 CSV',
+      message: '导出的 CSV 包含明文密码，请妥善保管。继续？',
+      danger: true,
+      confirmText: '继续导出',
+    })
+    if (!ok) return
+  }
   try {
     const res = await apiRaw(`/export/csv?includePassword=${includePassword.value ? '1' : '0'}`)
     const blob = await res.blob()
