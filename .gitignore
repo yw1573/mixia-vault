@@ -4,3 +4,6 @@
 # Claude Code / Superpowers 本地工作区
 .claude/
 .superpowers/
+
+# 上架申请材料（含联系人手机号、邮箱，不入公开仓库）
+docs/上架申请/
