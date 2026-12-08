@@ -1,0 +1,40 @@
+web/src/views/EntryView.vue
+  s_1520022509e1da::t_478da03b41703b 23,29
+  s_1520022509e1da::t_1a5dca1f2f6740 74
+web/e2e/mixia.spec.ts
+  s_1520022509e1da::t_4c2a8b4bd66556 24,30
+web/src/views/VaultView.vue
+  s_1520022509e1da::t_929ec3162da6a0 98-109
+  s_1520022509e1da::t_119ed14ef99323 240-247
+  s_1520022509e1da::t_a7b067fec4b4b6 24
+  s_1520022509e1da::t_0e2275df2c5b2b 171
+  s_1520022509e1da::t_c18431a69a379d 12
+web/src/components/EntryForm.vue
+  s_1520022509e1da::t_c63ea53a2746bb 29
+  s_1520022509e1da::t_c2a789bed69a39 7
+  s_1520022509e1da::t_db452e096bb294 31
+  s_1520022509e1da::t_cf706d7d805d6e 11
+web/src/components/EntryDialog.vue
+  s_1520022509e1da::t_6169dc79fe03b4 1-69
+web/src/components/EntryForm.test.ts
+  s_1520022509e1da::t_d767cd752e2a1d 27-32
+  s_1520022509e1da::t_0f565674e27641 2-9,11-26,33-41
+  s_1520022509e1da::t_08d3fa68e6d0c7 10
+  s_1520022509e1da::t_5c21d3df0b645e 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "74c9df0b831e3fdbaaf10431f8db624a13b88686",
+  "prompts": {},
+  "sessions": {
+    "s_1520022509e1da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0e342c5c-90e7-4029-9559-86de13de5666",
+        "model": "deepseek-flash"
+      },
+      "human_author": "yw1573 <yw1573@yeah,net>"
+    }
+  }
+}
