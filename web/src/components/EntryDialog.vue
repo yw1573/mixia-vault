@@ -32,7 +32,9 @@ watch(() => props.open, async (open) => {
       tabindex="-1"
     >
       <h2 id="entry-dialog-title" class="entry-dialog-title">新建条目</h2>
-      <EntryForm :groups="groups" :default-group-uuid="defaultGroupUuid" @save="emit('save', $event)" />
+      <div class="entry-dialog-body">
+        <EntryForm :groups="groups" :default-group-uuid="defaultGroupUuid" @save="emit('save', $event)" />
+      </div>
     </div>
   </div>
 </template>
@@ -50,20 +52,26 @@ watch(() => props.open, async (open) => {
 }
 
 .entry-dialog-card {
-  width: 560px;
+  display: flex;
+  flex-direction: column;
+  width: 520px;
   max-width: 100%;
-  max-height: 90vh;
-  overflow-y: auto;
-  padding: 20px;
+  max-height: 85vh;
+  padding: 16px 20px;
   background: var(--panel);
   border-radius: 10px;
   box-shadow: var(--shadow-lg);
   outline: none;
 }
 
+.entry-dialog-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .entry-dialog-title {
-  margin-bottom: 16px;
-  font-size: 15px;
+  margin-bottom: 10px;
+  font-size: 16px;
   font-weight: 600;
 }
 </style>
