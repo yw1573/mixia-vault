@@ -1,0 +1,21 @@
+web/src/stores/vault.test.ts
+  s_1520022509e1da::t_bba7a368852ff4 30-44
+web/src/stores/vault.ts
+  s_1520022509e1da::t_2141f571e7cbd4 20-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3b4d9d3c562f51fe8c67524e676a5772e37e8584",
+  "prompts": {},
+  "sessions": {
+    "s_1520022509e1da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0e342c5c-90e7-4029-9559-86de13de5666",
+        "model": "deepseek-flash"
+      },
+      "human_author": "yw1573 <yw1573@yeah,net>"
+    }
+  }
+}
