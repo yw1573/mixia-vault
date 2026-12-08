@@ -1,0 +1,42 @@
+web/src/App.vue
+  s_1520022509e1da::t_c6dac8134a5bef 2,6-7,20-37,39-42,57,65-78
+web/src/dialog.ts
+  s_1520022509e1da::t_d7bbe4baedfcc0 1-26
+web/src/components/AppDialog.vue
+  s_1520022509e1da::t_7294c88397f8fb 1-140
+web/src/components/AppDialog.test.ts
+  s_1520022509e1da::t_b473eeacc0554d 1-47
+web/src/views/SettingsView.vue
+  s_1520022509e1da::t_9e2b515557f816 119-127
+  s_1520022509e1da::t_b46b411cfed51c 8
+web/e2e/mixia.spec.ts
+  s_1520022509e1da::t_461ccbdf4b2377 20-21
+web/src/views/VaultView.vue
+  s_1520022509e1da::t_f299cde6222305 8
+  s_1520022509e1da::t_7297d471b77728 111-117
+  s_1520022509e1da::t_5decdf52c4a37d 73
+  s_1520022509e1da::t_8a8c38b6e1d951 81-87
+web/src/views/settings.test.ts
+  s_1520022509e1da::t_b3c903234b41c4 120-121,128-129,132-133,147-165
+  s_1520022509e1da::t_1e278dba584810 3
+  s_1520022509e1da::t_a23c5370e78296 5
+web/src/views/EntryView.vue
+  s_1520022509e1da::t_baf55bfbc84473 47-53
+  s_1520022509e1da::t_90aa7aa7c9ca57 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8134d2111e9db0085c786fbdbe5eeca03e126339",
+  "prompts": {},
+  "sessions": {
+    "s_1520022509e1da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0e342c5c-90e7-4029-9559-86de13de5666",
+        "model": "deepseek-flash"
+      },
+      "human_author": "yw1573 <yw1573@yeah,net>"
+    }
+  }
+}
