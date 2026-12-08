@@ -17,7 +17,9 @@ export const useVaultStore = defineStore('vault', () => {
 
   async function loadGroups() {
     const res = await api<{ groups: Group[] }>('/groups')
-    groups.value = res.groups ?? []
+    const list = res.groups ?? []
+    // 后端按深度优先返回，第一个且无 parentUuid 的项即 KDBX 根分组
+    groups.value = list.map((g, i) => (i === 0 && !g.parentUuid ? { ...g, name: g.name.toLowerCase() } : g))
   }
 
   async function loadEntries(q = '', groupUuid = '', p = 1) {
