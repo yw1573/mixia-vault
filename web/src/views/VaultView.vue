@@ -5,6 +5,7 @@ import { ENTRY_PAGE_SIZE, useVaultStore, type EntryDetail } from '../stores/vaul
 import { useContextStore } from '../stores/context'
 import { api, ApiError } from '../api/client'
 import { clearIfMatched } from '../clipboard'
+import { dialog } from '../dialog'
 import GroupTree from '../components/GroupTree.vue'
 import EntryList from '../components/EntryList.vue'
 import EntryDetailPanel from '../components/EntryDetailPanel.vue'
@@ -69,7 +70,7 @@ async function openEntry(uuid: string) {
 }
 
 async function onCreateGroup() {
-  const name = window.prompt('分组名称')
+  const name = await dialog.prompt({ title: '新建分组', fieldLabel: '分组名称', confirmText: '创建' })
   if (!name) return
   try {
     await store.createGroup(name, selectedGroup.value)
@@ -77,7 +78,13 @@ async function onCreateGroup() {
 }
 
 async function onDeleteGroup(uuid: string) {
-  if (!window.confirm('删除该分组及其所有子分组和条目？')) return
+  const ok = await dialog.confirm({
+    title: '删除分组',
+    message: '删除该分组及其所有子分组和条目？',
+    danger: true,
+    confirmText: '删除',
+  })
+  if (!ok) return
   try {
     await store.deleteGroup(uuid)
     if (selectedGroup.value === uuid) selectedGroup.value = ''
@@ -101,7 +108,13 @@ async function onSaveEntry(payload: Record<string, unknown>) {
 
 async function onDeleteEntry() {
   if (!selectedEntry.value) return
-  if (!window.confirm('删除该条目？')) return
+  const ok = await dialog.confirm({
+    title: '删除条目',
+    message: '删除该条目？',
+    danger: true,
+    confirmText: '删除',
+  })
+  if (!ok) return
   error.value = ''
   try {
     await store.deleteEntry(selectedEntry.value.uuid)

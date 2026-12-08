@@ -5,6 +5,7 @@ import { api, ApiError } from '../api/client'
 import { useVaultStore, type EntryDetail } from '../stores/vault'
 import { useContextStore } from '../stores/context'
 import { clearIfMatched } from '../clipboard'
+import { dialog } from '../dialog'
 import EntryForm from '../components/EntryForm.vue'
 
 const route = useRoute()
@@ -43,7 +44,13 @@ async function save(payload: Record<string, unknown>) {
 }
 
 async function remove() {
-  if (!window.confirm('删除该条目？')) return
+  const ok = await dialog.confirm({
+    title: '删除条目',
+    message: '删除该条目？',
+    danger: true,
+    confirmText: '删除',
+  })
+  if (!ok) return
   try {
     await store.deleteEntry(String(route.params.uuid))
     router.push('/vault')

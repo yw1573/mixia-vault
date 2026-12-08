@@ -1,7 +1,8 @@
 import { mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCSRFToken, setTokenProvider } from '../api/client'
+import { setDialogApi } from '../dialog'
 import SettingsView from './SettingsView.vue'
 
 const contextBody = {
@@ -116,17 +117,22 @@ describe('SettingsView idle timeout', () => {
 })
 
 describe('SettingsView CSV', () => {
+  let confirmMock: ReturnType<typeof vi.fn>
+
   beforeEach(() => {
     setCSRFToken('csrf-1')
     setTokenProvider(async () => '')
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
     stubDownload()
+    confirmMock = vi.fn(async () => true)
+    setDialogApi({ prompt: async () => null, confirm: confirmMock })
   })
+
+  afterEach(() => setDialogApi(null))
 
   it('exports CSV with includePassword=1 after confirmation', async () => {
     const fetchMock = stubFetch(600)
-    const confirmMock = vi.spyOn(window, 'confirm').mockReturnValue(true)
     const wrapper = mountView()
 
     await wrapper.find('[data-testid="include-password"]').setValue(true)
@@ -138,7 +144,25 @@ describe('SettingsView CSV', () => {
       expect(call).toBeTruthy()
       expect(String(call![0])).toBe('/api/v1/export/csv?includePassword=1')
     })
-    expect(confirmMock).toHaveBeenCalledWith('导出的 CSV 包含明文密码，请妥善保管。继续？')
+    expect(confirmMock).toHaveBeenCalledWith({
+      title: '导出 CSV',
+      message: '导出的 CSV 包含明文密码，请妥善保管。继续？',
+      danger: true,
+      confirmText: '继续导出',
+    })
+  })
+
+  it('does not export when confirmation is cancelled', async () => {
+    confirmMock.mockResolvedValue(false)
+    const fetchMock = stubFetch(600)
+    const wrapper = mountView()
+
+    await wrapper.find('[data-testid="include-password"]').setValue(true)
+    const exportButton = wrapper.findAll('button').find((b) => b.text() === '导出 CSV')!
+    await exportButton.trigger('click')
+
+    await vi.waitFor(() => expect(confirmMock).toHaveBeenCalled())
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).startsWith('/api/v1/export/csv'))).toBe(false)
   })
 
   it('imports CSV with selected strategy and file body', async () => {
