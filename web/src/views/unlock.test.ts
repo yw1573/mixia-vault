@@ -30,4 +30,18 @@ describe('UnlockView', () => {
     })
     wrapper.unmount()
   })
+
+  it('挂载后自动聚焦主密码输入框', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => contextResponse('csrf-focus')))
+
+    const wrapper = mount(UnlockView, {
+      attachTo: document.body,
+      global: { plugins: [createPinia()] },
+    })
+    const input = wrapper.find('[data-testid="password"]').element
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(input)
+    })
+    wrapper.unmount()
+  })
 })

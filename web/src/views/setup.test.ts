@@ -24,4 +24,16 @@ describe('SetupView', () => {
     await wrapper.find('form').trigger('submit')
     expect(wrapper.text()).toContain('两次输入的主密码不一致')
   })
+
+  it('挂载后自动聚焦主密码输入框', async () => {
+    const wrapper = mount(SetupView, {
+      attachTo: document.body,
+      global: { plugins: [createPinia()], stubs: ['router-link'] },
+    })
+    const input = wrapper.find('[data-testid="password"]').element
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(input)
+    })
+    wrapper.unmount()
+  })
 })

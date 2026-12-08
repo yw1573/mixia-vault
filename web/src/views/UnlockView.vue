@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { useContextStore } from '../stores/context'
@@ -8,10 +8,14 @@ const router = useRouter()
 const context = useContextStore()
 const password = ref('')
 const error = ref('')
+const passwordInput = ref<HTMLInputElement | null>(null)
 
 // 深链/刷新时预热 CSRF token，失败静默（提交时再报错）
 onMounted(async () => {
   try { await context.load() } catch { /* 忽略 */ }
+  // SPA 动态渲染下原生 autofocus 不生效，挂载后显式聚焦
+  await nextTick()
+  passwordInput.value?.focus()
 })
 
 async function submit() {
@@ -47,7 +51,7 @@ async function submit() {
       <form @submit.prevent="submit">
         <div class="field">
           <label for="unlock-password">主密码</label>
-          <input id="unlock-password" data-testid="password" v-model="password" type="password" autofocus />
+          <input id="unlock-password" ref="passwordInput" data-testid="password" v-model="password" type="password" autofocus />
         </div>
         <button type="submit" class="btn-primary btn-block auth-submit">解锁</button>
       </form>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { useContextStore } from '../stores/context'
@@ -11,10 +11,14 @@ const confirm = ref('')
 const error = ref('')
 const importing = ref(false)
 const replace = ref(false)
+const passwordInput = ref<HTMLInputElement | null>(null)
 
 // 深链/刷新时预热 CSRF token，失败静默（提交时再报错）
 onMounted(async () => {
   try { await context.load() } catch { /* 忽略 */ }
+  // SPA 动态渲染下原生 autofocus 不生效，挂载后显式聚焦
+  await nextTick()
+  passwordInput.value?.focus()
 })
 
 async function submit() {
@@ -73,7 +77,7 @@ async function onFile(ev: Event) {
       <form @submit.prevent="submit">
         <div class="field">
           <label for="setup-password">主密码</label>
-          <input id="setup-password" data-testid="password" v-model="password" type="password" autocomplete="new-password" />
+          <input id="setup-password" ref="passwordInput" data-testid="password" v-model="password" type="password" autocomplete="new-password" />
         </div>
         <div class="field">
           <label for="setup-confirm">确认主密码</label>
