@@ -1,0 +1,29 @@
+web/src/views/unlock.test.ts
+  s_1520022509e1da::t_cf948892496655 33-46
+web/src/views/UnlockView.vue
+  s_1520022509e1da::t_17c6ccf3353f58 2
+  s_1520022509e1da::t_ba21e192bd2fc1 11,16-18
+  s_1520022509e1da::t_92edeedff3e059 54
+web/src/views/SetupView.vue
+  s_1520022509e1da::t_6a4485a46f2ac5 80
+  s_1520022509e1da::t_88a104a324bbc4 14,19-21
+  s_1520022509e1da::t_03519a110d565c 2
+web/src/views/setup.test.ts
+  s_1520022509e1da::t_7e64ccb790b669 27-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a3884d166e589dc21e748c88fc0a78b40d74427e",
+  "prompts": {},
+  "sessions": {
+    "s_1520022509e1da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0e342c5c-90e7-4029-9559-86de13de5666",
+        "model": "deepseek-flash"
+      },
+      "human_author": "yw1573 <yw1573@yeah,net>"
+    }
+  }
+}
