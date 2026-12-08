@@ -1,0 +1,26 @@
+web/src/components/EntryDialog.vue
+  s_1520022509e1da::t_47a8d9324e321b 35-37
+  s_1520022509e1da::t_4177d3934bde68 55-57,59-60,67-71,73-74
+web/src/components/EntryForm.vue
+  s_1520022509e1da::t_9a20a4d8441dd4 46-76,78-83,93-99,101-108,114,132,135-136,139
+web/src/components/PasswordGenerator.vue
+  s_1520022509e1da::t_603006095687ae 21
+  s_1520022509e1da::t_f0426b2b22f5ca 73-77
+  s_1520022509e1da::t_7bd74e53254cf5 9,22-30,32-65,70-72,78-101,179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b04c486d2fd345791b142664137ac7578313647d",
+  "prompts": {},
+  "sessions": {
+    "s_1520022509e1da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0e342c5c-90e7-4029-9559-86de13de5666",
+        "model": "deepseek-flash"
+      },
+      "human_author": "yw1573 <yw1573@yeah,net>"
+    }
+  }
+}
