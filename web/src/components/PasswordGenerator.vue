@@ -6,6 +6,7 @@ const emit = defineEmits<{ use: [password: string] }>()
 const opts = reactive({ length: 20, lower: true, upper: true, digits: true, symbols: true, avoidRepeats: false, excludeAmbiguous: false })
 const password = ref('')
 const error = ref('')
+const expanded = ref(false)
 
 async function generate() {
   error.value = ''
@@ -17,41 +18,87 @@ async function generate() {
 </script>
 
 <template>
-  <section class="generator">
-    <header class="gen-head">
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1M7.7 16.3l-2.1 2.1" />
-        <circle cx="12" cy="12" r="3.4" />
+  <div class="generator" :class="{ open: expanded }">
+    <button
+      type="button"
+      class="gen-toggle"
+      data-testid="toggle-generator"
+      :aria-expanded="expanded"
+      @click="expanded = !expanded"
+    >
+      <svg class="chev" :class="{ open: expanded }" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 6l6 6-6 6" />
       </svg>
-      <h2>密码生成器</h2>
-    </header>
+      {{ expanded ? '收起密码生成器' : '使用密码生成器' }}
+    </button>
 
-    <div class="gen-grid">
-      <label class="gen-length">长度
-        <input v-model.number="opts.length" type="number" min="8" max="128" />
-      </label>
-      <label><input v-model="opts.lower" type="checkbox" /> 小写</label>
-      <label><input v-model="opts.upper" type="checkbox" /> 大写</label>
-      <label><input v-model="opts.digits" type="checkbox" /> 数字</label>
-      <label><input v-model="opts.symbols" type="checkbox" /> 符号</label>
-      <label><input v-model="opts.avoidRepeats" type="checkbox" /> 避免重复字符</label>
-      <label><input v-model="opts.excludeAmbiguous" type="checkbox" /> 排除易混淆字符</label>
-    </div>
+    <section v-if="expanded" class="gen-panel">
+      <header class="gen-head">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1M7.7 16.3l-2.1 2.1" />
+          <circle cx="12" cy="12" r="3.4" />
+        </svg>
+        <h2>密码生成器</h2>
+      </header>
 
-    <div class="gen-output">
-      <code v-if="password">{{ password }}</code>
-      <span v-else class="gen-placeholder">点击「生成」创建随机密码</span>
-      <button type="button" class="btn-sm" @click="generate">生成</button>
-      <button v-if="password" type="button" class="btn-sm btn-primary" @click="emit('use', password)">使用</button>
-    </div>
+      <div class="gen-grid">
+        <label class="gen-length">长度
+          <input v-model.number="opts.length" type="number" min="8" max="128" />
+        </label>
+        <label><input v-model="opts.lower" type="checkbox" /> 小写</label>
+        <label><input v-model="opts.upper" type="checkbox" /> 大写</label>
+        <label><input v-model="opts.digits" type="checkbox" /> 数字</label>
+        <label><input v-model="opts.symbols" type="checkbox" /> 符号</label>
+        <label><input v-model="opts.avoidRepeats" type="checkbox" /> 避免重复字符</label>
+        <label><input v-model="opts.excludeAmbiguous" type="checkbox" /> 排除易混淆字符</label>
+      </div>
 
-    <p v-if="error" role="alert" class="error">{{ error }}</p>
-  </section>
+      <div class="gen-output">
+        <code v-if="password">{{ password }}</code>
+        <span v-else class="gen-placeholder">点击「生成」创建随机密码</span>
+        <button type="button" class="btn-sm" @click="generate">生成</button>
+        <button v-if="password" type="button" class="btn-sm btn-primary" @click="emit('use', password)">使用</button>
+      </div>
+
+      <p v-if="error" role="alert" class="error">{{ error }}</p>
+    </section>
+  </div>
 </template>
 
 <style scoped>
 .generator {
-  margin: 2px 0 14px;
+  min-width: 0;
+}
+
+/* 折叠时与控件列对齐（64px 标签列 + 8px 间距），展开时铺满整行 */
+.generator:not(.open) {
+  padding-left: 72px;
+}
+
+.gen-toggle {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary-text);
+  font-size: 12px;
+}
+
+.gen-toggle:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+}
+
+.chev {
+  transition: transform 0.12s ease;
+}
+
+.chev.open {
+  transform: rotate(90deg);
+}
+
+.gen-panel {
+  margin-top: 8px;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
