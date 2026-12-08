@@ -4,11 +4,11 @@ import type { EntryDetail } from '../stores/vault'
 import { copyWithAutoClear } from '../clipboard'
 import PasswordGenerator from './PasswordGenerator.vue'
 
-const props = defineProps<{ entry?: EntryDetail; groups: { uuid: string; name: string }[] }>()
+const props = defineProps<{ entry?: EntryDetail; groups: { uuid: string; name: string }[]; defaultGroupUuid?: string }>()
 const emit = defineEmits<{ save: [payload: Record<string, unknown>]; delete: [] }>()
 const show = ref(false)
 const form = reactive({
-  groupUuid: props.entry?.groupUuid ?? props.groups[0]?.uuid ?? '',
+  groupUuid: props.entry?.groupUuid ?? (props.defaultGroupUuid || props.groups[0]?.uuid || ''),
   title: props.entry?.title ?? '',
   username: props.entry?.username ?? '',
   url: props.entry?.url ?? '',
@@ -26,9 +26,9 @@ watch(() => props.entry, (e) => {
   form.notes = e.notes
 }, { immediate: true })
 
-// 深链/刷新进入时 groups 后到，补默认分组
+// 深链/刷新进入时 groups 后到，补默认分组（弹窗场景优先用当前选中分组）
 watch(() => props.groups, () => {
-  if (!form.groupUuid && props.groups[0]) form.groupUuid = props.groups[0].uuid
+  if (!form.groupUuid) form.groupUuid = props.defaultGroupUuid || props.groups[0]?.uuid || ''
 }, { immediate: true })
 
 function submit() {
