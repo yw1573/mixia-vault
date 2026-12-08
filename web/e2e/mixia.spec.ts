@@ -21,12 +21,13 @@ test('create vault, add group and entry, lock and unlock', async ({ page }) => {
   await page.getByTestId('dialog-confirm').click()
 
   await page.getByTestId('new-entry').click()
+  await expect(page.getByTestId('entry-dialog')).toBeVisible()
   await page.getByTestId('title').fill('GitHub')
   await page.getByTestId('username').fill('alice')
   await page.getByTestId('url').fill('https://github.com')
   await page.getByTestId('password').fill('s3cret')
   await page.getByRole('button', { name: '保存' }).click()
-  await expect(page).toHaveURL(/#\/vault/)
+  await expect(page.getByTestId('entry-dialog')).not.toBeVisible()
   // exact 匹配：否则 'GitHub' 会同时命中 url 'https://github.com'，strict 模式报错
   await expect(page.getByText('GitHub', { exact: true })).toBeVisible()
 

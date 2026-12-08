@@ -9,6 +9,7 @@ import { dialog } from '../dialog'
 import GroupTree from '../components/GroupTree.vue'
 import EntryList from '../components/EntryList.vue'
 import EntryDetailPanel from '../components/EntryDetailPanel.vue'
+import EntryDialog from '../components/EntryDialog.vue'
 import { useIdleCountdown } from '../composables/useIdleCountdown'
 
 const idle = useIdleCountdown()
@@ -20,6 +21,7 @@ const selectedGroup = ref('')
 const search = ref('')
 const error = ref('')
 const selectedEntry = ref<EntryDetail>()
+const showNewEntry = ref(false)
 let poll: number | undefined
 
 onMounted(async () => {
@@ -93,6 +95,18 @@ async function onDeleteGroup(uuid: string) {
   } catch (e: any) { error.value = e.message }
 }
 
+async function onCreateEntry(payload: Record<string, unknown>) {
+  error.value = ''
+  try {
+    await store.createEntry(payload)
+    showNewEntry.value = false
+    await store.loadEntries(search.value, selectedGroup.value, store.page)
+  } catch (e: any) {
+    if (e instanceof ApiError && e.status === 423) { await goUnlock(); return }
+    error.value = e.message
+  }
+}
+
 async function onSaveEntry(payload: Record<string, unknown>) {
   if (!selectedEntry.value) return
   error.value = ''
@@ -154,7 +168,7 @@ async function lock() {
         <input id="vault-search" data-testid="search" v-model="search" placeholder="搜索标题、用户名、网址" @input="onSearch" />
       </div>
       <div class="toolbar-actions">
-        <button type="button" class="btn-primary" data-testid="new-entry" @click="router.push('/vault/entry/new')">
+        <button type="button" class="btn-primary" data-testid="new-entry" @click="showNewEntry = true">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 5v14M5 12h14" />
           </svg>
@@ -222,6 +236,14 @@ async function lock() {
         </div>
       </section>
     </div>
+
+    <EntryDialog
+      :open="showNewEntry"
+      :groups="store.groups"
+      :default-group-uuid="selectedGroup"
+      @save="onCreateEntry"
+      @cancel="showNewEntry = false"
+    />
 
     <footer class="statusbar" data-testid="statusbar">
       <span class="stat">总条目 <strong data-testid="entry-total">{{ store.total }}</strong></span>
