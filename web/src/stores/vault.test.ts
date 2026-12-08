@@ -27,6 +27,21 @@ describe('vault store', () => {
     expect(fetchMock.mock.calls[1][0]).toContain('query=git')
   })
 
+  it('lowercases the root group name only', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      groups: [
+        { uuid: 'root', name: 'Root' },
+        { uuid: 'g2', name: 'Root Child', parentUuid: 'root' },
+      ],
+    }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const store = useVaultStore()
+    await store.loadGroups()
+    expect(store.groups[0].name).toBe('root')
+    expect(store.groups[1].name).toBe('Root Child')
+  })
+
   it('loads entries on a given page and stores page/total', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response(
       JSON.stringify({ entries: [], total: 250, page: 2, pageSize: 100 }),
