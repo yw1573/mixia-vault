@@ -420,4 +420,31 @@ async function lock() {
 .csv-hint {
   margin-top: 8px;
 }
+
+@media (max-width: 720px) {
+  .settings-page {
+    padding: 18px 14px 32px;
+  }
+
+  .section {
+    padding: 14px;
+  }
+
+  /* 移动端标签不换行；文件选择与下拉框自适应剩余宽度，避免标签逐字竖排 */
+  .row > label {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .row input[type="file"],
+  .row select {
+    width: auto;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .row .section-desc {
+    flex: 1;
+  }
+}
 </style>
