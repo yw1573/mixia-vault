@@ -37,6 +37,7 @@ func New(cfg config.Config) *Server {
 	s.mux.HandleFunc("POST /api/v1/vault/lock", s.handleVaultLock)
 	s.mux.HandleFunc("POST /api/v1/vault/export", s.handleVaultExport)
 	s.mux.HandleFunc("POST /api/v1/vault/import", s.handleVaultImport)
+	s.mux.HandleFunc("POST /api/v1/vault/restore-backup", s.handleVaultRestore)
 	s.mux.HandleFunc("GET /api/v1/export/csv", s.handleCSVExport)
 	s.mux.HandleFunc("POST /api/v1/import/csv", s.handleCSVImport)
 	s.mux.HandleFunc("GET /api/v1/groups", s.handleGroupsList)
@@ -77,7 +78,7 @@ func (s *Server) Handler() http.Handler {
 		requestIDMiddleware,
 		bodyLimitMiddleware(1<<20, maxImportBytes+1),
 		securityHeadersMiddleware,
-		identityMiddleware(s.cfg.DevInsecureHeaders),
+		identityMiddleware(),
 		csrfMiddleware(s.cfg),
 	)
 }
@@ -96,8 +97,17 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 		"user":               u,
 		"vault":              st,
 		"csrfToken":          token,
-		"idleTimeoutSeconds": int(s.cfg.IdleTimeout.Seconds()),
+		"idleTimeoutSeconds": int(s.idleTimeout().Seconds()),
 	})
+}
+
+// idleTimeout 返回当前生效的空闲锁定超时：接入会话管理器后以其值为准
+// （设置页修改后立即生效），否则回落到环境变量初值。
+func (s *Server) idleTimeout() time.Duration {
+	if s.sessions != nil {
+		return s.sessions.Idle()
+	}
+	return s.cfg.IdleTimeout
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

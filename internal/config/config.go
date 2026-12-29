@@ -8,12 +8,11 @@ import (
 )
 
 type Config struct {
-	Addr               string
-	DataDir            string
-	LogDir             string
-	IdleTimeout        time.Duration
-	CookieSecure       bool
-	DevInsecureHeaders bool
+	Addr         string
+	DataDir      string
+	LogDir       string
+	IdleTimeout  time.Duration
+	CookieSecure bool
 }
 
 func Load() (Config, error) {
@@ -40,13 +39,6 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("invalid COOKIE_SECURE %q", v)
 		}
 		cfg.CookieSecure = b
-	}
-	if v := os.Getenv("DEV_INSECURE_HEADERS"); v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			return Config{}, fmt.Errorf("invalid DEV_INSECURE_HEADERS %q", v)
-		}
-		cfg.DevInsecureHeaders = b
 	}
 	return cfg, nil
 }
