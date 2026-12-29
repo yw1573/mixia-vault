@@ -6,6 +6,7 @@ import { useVaultStore, type EntryDetail } from '../stores/vault'
 import { useContextStore } from '../stores/context'
 import { clearIfMatched } from '../clipboard'
 import { dialog } from '../dialog'
+import { t } from '../i18n'
 import EntryForm from '../components/EntryForm.vue'
 
 const route = useRoute()
@@ -30,7 +31,7 @@ async function save(payload: Record<string, unknown>) {
     router.push('/vault')
   } catch (e: any) {
     if (e instanceof ApiError && e.status === 423) {
-      error.value = '密码库已锁定'
+      error.value = t('common.locked')
       clearIfMatched().catch(() => {})
       router.push('/unlock')
       return
@@ -41,10 +42,10 @@ async function save(payload: Record<string, unknown>) {
 
 async function remove() {
   const ok = await dialog.confirm({
-    title: '删除条目',
-    message: '删除该条目？',
+    title: t('vault.deleteEntryTitle'),
+    message: t('vault.deleteEntryMessage'),
     danger: true,
-    confirmText: '删除',
+    confirmText: t('common.delete'),
   })
   if (!ok) return
   try {
@@ -52,7 +53,7 @@ async function remove() {
     router.push('/vault')
   } catch (e: any) {
     if (e instanceof ApiError && e.status === 423) {
-      error.value = '密码库已锁定'
+      error.value = t('common.locked')
       clearIfMatched().catch(() => {})
       router.push('/unlock')
       return
@@ -69,9 +70,9 @@ async function remove() {
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M15 5l-7 7 7 7" />
         </svg>
-        返回
+        {{ t('common.back') }}
       </button>
-      <h1>编辑条目</h1>
+      <h1>{{ t('detail.editTitle') }}</h1>
       <span class="head-spacer"></span>
     </header>
     <p v-if="error" role="alert" class="error">{{ error }}</p>

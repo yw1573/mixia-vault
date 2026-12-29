@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { EntrySummary } from '../stores/vault'
+import { t } from '../i18n'
 defineProps<{ entries: EntrySummary[]; selected?: string }>()
 const emit = defineEmits<{ select: [uuid: string] }>()
 </script>
@@ -21,7 +22,7 @@ const emit = defineEmits<{ select: [uuid: string] }>()
         </span>
         <span class="entry-text">
           <span class="entry-title">{{ e.title }}</span>
-          <span class="entry-meta">{{ e.username || e.url || '未设置用户名' }}</span>
+          <span class="entry-meta">{{ e.username || e.url || t('entryList.unsetUsername') }}</span>
         </span>
       </button>
     </li>

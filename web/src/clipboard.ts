@@ -1,7 +1,9 @@
+import { t } from './i18n'
+
 let lastCopied = ''
 
 export async function copyWithAutoClear(text: string, seconds: number): Promise<void> {
-  if (!navigator.clipboard) throw new Error('当前环境不支持剪贴板')
+  if (!navigator.clipboard) throw new Error(t('clipboard.unsupported'))
   await navigator.clipboard.writeText(text)
   lastCopied = text
   window.setTimeout(async () => {

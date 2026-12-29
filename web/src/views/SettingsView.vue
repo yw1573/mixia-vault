@@ -6,11 +6,25 @@ import { useContextStore } from '../stores/context'
 import { useVaultStore } from '../stores/vault'
 import { clearIfMatched } from '../clipboard'
 import { dialog } from '../dialog'
+import { t, locale, setLocale, LOCALES } from '../i18n'
+
+function readCopySeconds(): number {
+  try {
+    const n = Number(localStorage.getItem('copySeconds') ?? '10')
+    return Number.isFinite(n) ? n : 10
+  } catch {
+    return 10
+  }
+}
+
+function onLocaleChange(event: Event) {
+  setLocale((event.target as HTMLSelectElement).value as 'zh-CN' | 'en-US')
+}
 
 const router = useRouter()
 const context = useContextStore()
 const vault = useVaultStore()
-const copySeconds = ref(Number(localStorage.getItem('copySeconds') ?? '10'))
+const copySeconds = ref(readCopySeconds())
 const idleSeconds = ref(120)
 const idleError = ref('')
 const idleSaved = ref('')
@@ -43,7 +57,7 @@ const groupOptions = computed<GroupOption[]>(() => {
 const rootGroupUuid = computed(() => groupOptions.value.find((g) => g.depth === 0)?.uuid ?? '')
 
 function groupLabel(g: GroupOption): string {
-  if (g.uuid === rootGroupUuid.value) return `根分组（${g.name}）`
+  if (g.uuid === rootGroupUuid.value) return t('settings.rootGroupOption', { name: g.name })
   return `${'  '.repeat(g.depth)}${g.name}`
 }
 
@@ -64,7 +78,7 @@ async function saveIdle() {
   idleSaved.value = ''
   const n = Number(idleSeconds.value)
   if (!Number.isInteger(n) || n < 30 || n > 86400) {
-    idleError.value = '请输入 30 到 86400 之间的整数'
+    idleError.value = t('settings.idleInvalid')
     return
   }
   try {
@@ -73,7 +87,7 @@ async function saveIdle() {
       body: JSON.stringify({ idleTimeoutSeconds: n }),
     })
     idleSeconds.value = st.idleTimeoutSeconds
-    idleSaved.value = '已保存'
+    idleSaved.value = t('settings.saved')
   } catch (e: any) {
     idleError.value = e.message
   }
@@ -90,7 +104,11 @@ function filenameFromDisposition(cd: string | null, fallback = 'vault.kdbx'): st
 function saveCopySeconds() {
   const n = Math.max(3, Math.min(60, copySeconds.value))
   copySeconds.value = n
-  localStorage.setItem('copySeconds', String(n))
+  try {
+    localStorage.setItem('copySeconds', String(n))
+  } catch {
+    /* 存储不可用时仅当前会话生效 */
+  }
 }
 
 async function exportVault() {
@@ -105,7 +123,7 @@ async function exportVault() {
     URL.revokeObjectURL(a.href)
   } catch (e: any) {
     if (e instanceof ApiError && e.status === 423) {
-      error.value = '密码库已锁定'
+      error.value = t('common.locked')
       clearIfMatched().catch(() => {})
       router.push('/unlock')
       return
@@ -118,10 +136,10 @@ async function exportCSV() {
   error.value = ''
   if (includePassword.value) {
     const ok = await dialog.confirm({
-      title: '导出 CSV',
-      message: '导出的 CSV 包含明文密码，请妥善保管。继续？',
+      title: t('settings.exportCsvDialogTitle'),
+      message: t('settings.exportCsvDialogMessage'),
       danger: true,
-      confirmText: '继续导出',
+      confirmText: t('settings.exportCsvDialogConfirm'),
     })
     if (!ok) return
   }
@@ -135,7 +153,7 @@ async function exportCSV() {
     URL.revokeObjectURL(a.href)
   } catch (e: any) {
     if (e instanceof ApiError && e.status === 423) {
-      error.value = '密码库已锁定'
+      error.value = t('common.locked')
       clearIfMatched().catch(() => {})
       router.push('/unlock')
       return
@@ -156,7 +174,7 @@ function readFileText(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result ?? ''))
-    reader.onerror = () => reject(reader.error ?? new Error('读取文件失败'))
+    reader.onerror = () => reject(reader.error ?? new Error(t('settings.readFailed')))
     reader.readAsText(file, 'utf-8')
   })
 }
@@ -165,7 +183,7 @@ async function importCSV() {
   importError.value = ''
   importResult.value = ''
   if (!importFile.value) {
-    importError.value = '请选择要导入的 CSV 文件'
+    importError.value = t('settings.chooseCsv')
     return
   }
   importing.value = true
@@ -179,11 +197,16 @@ async function importCSV() {
       body: text,
     })
     const stats = await res.json() as { imported: number; skipped: number; failed: number; createdGroups: number }
-    importResult.value = `已导入 ${stats.imported} 条，跳过 ${stats.skipped} 条，失败 ${stats.failed} 条，新建分组 ${stats.createdGroups} 个`
+    importResult.value = t('settings.importResult', {
+      imported: stats.imported,
+      skipped: stats.skipped,
+      failed: stats.failed,
+      createdGroups: stats.createdGroups,
+    })
     try { await vault.loadGroups() } catch { /* 刷新失败不影响导入结果 */ }
   } catch (e: any) {
     if (e instanceof ApiError && e.status === 423) {
-      error.value = '密码库已锁定'
+      error.value = t('common.locked')
       clearIfMatched().catch(() => {})
       router.push('/unlock')
       return
@@ -214,9 +237,9 @@ async function lock() {
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M15 5l-7 7 7 7" />
         </svg>
-        返回
+        {{ t('common.back') }}
       </button>
-      <h1>设置</h1>
+      <h1>{{ t('settings.title') }}</h1>
       <span class="head-spacer"></span>
     </header>
 
@@ -224,9 +247,20 @@ async function lock() {
 
     <div class="settings-cards">
       <section class="card section">
-        <h2>会话</h2>
+        <h2>{{ t('settings.languageSection') }}</h2>
         <div class="row">
-          <label for="idle-seconds">空闲自动锁定秒数</label>
+          <label for="locale-select">{{ t('settings.languageLabel') }}</label>
+          <select id="locale-select" data-testid="locale-select" :value="locale" @change="onLocaleChange">
+            <option v-for="l in LOCALES" :key="l.value" :value="l.value">{{ l.label }}</option>
+          </select>
+        </div>
+        <p class="hint">{{ t('settings.languageHint') }}</p>
+      </section>
+
+      <section class="card section">
+        <h2>{{ t('settings.session') }}</h2>
+        <div class="row">
+          <label for="idle-seconds">{{ t('settings.idleLabel') }}</label>
           <input
             id="idle-seconds"
             v-model.number="idleSeconds"
@@ -235,70 +269,70 @@ async function lock() {
             max="86400"
             data-testid="idle-seconds"
           />
-          <button type="button" @click="saveIdle">保存</button>
+          <button type="button" @click="saveIdle">{{ t('common.save') }}</button>
         </div>
-        <p class="hint">范围 30–86400 秒，默认 120，修改后立即生效。</p>
+        <p class="hint">{{ t('settings.idleHint') }}</p>
         <p v-if="idleError" role="alert" class="error">{{ idleError }}</p>
         <p v-if="idleSaved" role="status" class="saved">{{ idleSaved }}</p>
       </section>
 
       <section class="card section">
-        <h2>剪贴板</h2>
+        <h2>{{ t('settings.clipboard') }}</h2>
         <div class="row">
-          <label for="copy-seconds">复制密码后自动清除秒数</label>
+          <label for="copy-seconds">{{ t('settings.copySecondsLabel') }}</label>
           <input id="copy-seconds" v-model.number="copySeconds" type="number" min="3" max="60" @change="saveCopySeconds" />
         </div>
-        <p class="hint">范围 3–60 秒。</p>
+        <p class="hint">{{ t('settings.copySecondsHint') }}</p>
       </section>
 
       <section class="card section">
-        <h2>备份</h2>
-        <p class="section-desc">导出当前密码库为加密的 .kdbx 文件，可用于离线保存或迁移。</p>
+        <h2>{{ t('settings.backup') }}</h2>
+        <p class="section-desc">{{ t('settings.backupDesc') }}</p>
         <button type="button" @click="exportVault">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 4v10m0 0 4-4m-4 4-4-4" />
             <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
           </svg>
-          导出加密库备份
+          {{ t('settings.exportBackup') }}
         </button>
-        <p class="warning">卸载应用可能删除数据，请定期导出备份。</p>
+        <p class="warning">{{ t('settings.uninstallWarning') }}</p>
 
         <div class="divider"></div>
 
-        <h3 class="csv-head">CSV 导出</h3>
+        <h3 class="csv-head">{{ t('settings.csvExport') }}</h3>
         <div class="row">
           <label class="check" for="csv-include-password">
             <input id="csv-include-password" v-model="includePassword" type="checkbox" data-testid="include-password" />
-            包含密码明文
+            {{ t('settings.includePassword') }}
           </label>
-          <button type="button" data-testid="export-csv" @click="exportCSV">导出 CSV</button>
+          <button type="button" data-testid="export-csv" @click="exportCSV">{{ t('settings.exportCsv') }}</button>
         </div>
-        <p class="hint csv-hint">CSV 为未加密格式，包含密码时将导出明文，请妥善保管。</p>
+        <p class="hint csv-hint">{{ t('settings.csvHint') }}</p>
 
-        <h3 class="csv-head">CSV 导入</h3>
+        <h3 class="csv-head">{{ t('settings.csvImport') }}</h3>
         <div class="row">
-          <label for="csv-file">CSV 文件</label>
+          <label for="csv-file">{{ t('settings.csvFile') }}</label>
           <input id="csv-file" type="file" accept=".csv" data-testid="import-file" @change="onImportFileChange" />
         </div>
         <div class="row">
-          <label for="csv-strategy">冲突策略</label>
+          <label for="csv-strategy">{{ t('settings.conflictStrategy') }}</label>
           <select id="csv-strategy" v-model="importStrategy" data-testid="import-strategy">
-            <option value="skip">跳过</option>
-            <option value="overwrite">覆盖</option>
-            <option value="rename">重命名</option>
+            <option value="skip">{{ t('settings.strategySkip') }}</option>
+            <option value="overwrite">{{ t('settings.strategyOverwrite') }}</option>
+            <option value="rename">{{ t('settings.strategyRename') }}</option>
           </select>
         </div>
         <div class="row">
-          <label for="csv-group">目标分组</label>
+          <label for="csv-group">{{ t('settings.targetGroup') }}</label>
           <select id="csv-group" v-model="targetGroup" data-testid="import-group">
             <option v-for="g in groupOptions" :key="g.uuid" :value="g.uuid">{{ groupLabel(g) }}</option>
-            <option v-if="!groupOptions.length" value="">根分组</option>
+            <option v-if="!groupOptions.length" value="">{{ t('settings.rootGroup') }}</option>
           </select>
         </div>
         <div class="row">
           <span></span>
           <button type="button" data-testid="import-csv" :disabled="importing" @click="importCSV">
-            {{ importing ? '导入中…' : '导入' }}
+            {{ importing ? t('settings.importing') : t('settings.importBtn') }}
           </button>
         </div>
         <p v-if="importResult" role="status" class="saved">{{ importResult }}</p>
@@ -306,10 +340,10 @@ async function lock() {
       </section>
 
       <section class="card section danger-zone">
-        <h2>危险区</h2>
+        <h2>{{ t('settings.dangerZone') }}</h2>
         <div class="row">
-          <p class="section-desc">锁定后将清除当前会话，需要重新输入主密码。</p>
-          <button type="button" class="btn-danger" @click="lock">锁定密码库</button>
+          <p class="section-desc">{{ t('settings.dangerDesc') }}</p>
+          <button type="button" class="btn-danger" @click="lock">{{ t('settings.lockVault') }}</button>
         </div>
       </section>
     </div>

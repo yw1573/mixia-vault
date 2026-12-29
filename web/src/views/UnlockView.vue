@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { useContextStore } from '../stores/context'
 import { dialog } from '../dialog'
+import { t } from '../i18n'
 
 const router = useRouter()
 const context = useContextStore()
@@ -41,15 +42,15 @@ async function submit() {
 
 async function restoreFromBackup() {
   if (!password.value) {
-    error.value = '请先在上方输入主密码，恢复时需要验证'
+    error.value = t('unlock.restoreNeedPassword')
     passwordInput.value?.focus()
     return
   }
   const agreed = await dialog.confirm({
-    title: '从备份恢复密码库',
-    message: '将使用备份文件 vault.kdbx.bak 恢复密码库。当前损坏的文件会另存为 vault.kdbx.corrupt 以保留原件，备份文件保持不变。恢复前需验证主密码可以解开备份。',
-    confirmText: '同意并恢复',
-    cancelText: '暂不恢复',
+    title: t('unlock.restoreConfirmTitle'),
+    message: t('unlock.restoreConfirmMessage'),
+    confirmText: t('unlock.restoreConfirmOk'),
+    cancelText: t('unlock.restoreConfirmCancel'),
     danger: true,
   })
   if (!agreed) return
@@ -81,17 +82,17 @@ async function restoreFromBackup() {
             <path d="M8 10V7a4 4 0 0 1 8 0v3" />
           </svg>
         </span>
-        <span>密匣</span>
+        <span>{{ t('app.name') }}</span>
       </div>
-      <h1>解锁密码库</h1>
-      <p class="auth-subtitle">输入主密码以访问保存在 NAS 上的密码库。</p>
+      <h1>{{ t('unlock.title') }}</h1>
+      <p class="auth-subtitle">{{ t('unlock.subtitle') }}</p>
 
       <form @submit.prevent="submit">
         <div class="field">
-          <label for="unlock-password">主密码</label>
+          <label for="unlock-password">{{ t('unlock.masterPassword') }}</label>
           <input id="unlock-password" ref="passwordInput" data-testid="password" v-model="password" type="password" autofocus />
         </div>
-        <button type="submit" class="btn-primary btn-block auth-submit" :disabled="restoring">解锁</button>
+        <button type="submit" class="btn-primary btn-block auth-submit" :disabled="restoring">{{ t('unlock.submit') }}</button>
       </form>
       <p v-if="error" role="alert" class="error">{{ error }}</p>
       <button
@@ -102,7 +103,7 @@ async function restoreFromBackup() {
         :disabled="restoring"
         @click="restoreFromBackup"
       >
-        {{ restoring ? '正在恢复…' : '从备份恢复…' }}
+        {{ restoring ? t('unlock.restoring') : t('unlock.restoreFromBackup') }}
       </button>
     </div>
   </main>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { api } from '../api/client'
+import { t } from '../i18n'
 
 const emit = defineEmits<{ use: [password: string] }>()
 const opts = reactive({ length: 20, lower: true, upper: true, digits: true, symbols: true, avoidRepeats: false, excludeAmbiguous: false })
@@ -29,7 +30,7 @@ async function generate() {
       <svg class="chev" :class="{ open: expanded }" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M9 6l6 6-6 6" />
       </svg>
-      {{ expanded ? '收起密码生成器' : '使用密码生成器' }}
+      {{ expanded ? t('generator.collapse') : t('generator.expand') }}
     </button>
 
     <section v-if="expanded" class="gen-panel">
@@ -38,26 +39,26 @@ async function generate() {
           <path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1M7.7 16.3l-2.1 2.1" />
           <circle cx="12" cy="12" r="3.4" />
         </svg>
-        <h2>密码生成器</h2>
+        <h2>{{ t('generator.title') }}</h2>
       </header>
 
       <div class="gen-grid">
-        <label class="gen-length">长度
+        <label class="gen-length">{{ t('generator.length') }}
           <input v-model.number="opts.length" type="number" min="8" max="128" />
         </label>
-        <label><input v-model="opts.lower" type="checkbox" /> 小写</label>
-        <label><input v-model="opts.upper" type="checkbox" /> 大写</label>
-        <label><input v-model="opts.digits" type="checkbox" /> 数字</label>
-        <label><input v-model="opts.symbols" type="checkbox" /> 符号</label>
-        <label><input v-model="opts.avoidRepeats" type="checkbox" /> 避免重复字符</label>
-        <label><input v-model="opts.excludeAmbiguous" type="checkbox" /> 排除易混淆字符</label>
+        <label><input v-model="opts.lower" type="checkbox" /> {{ t('generator.lower') }}</label>
+        <label><input v-model="opts.upper" type="checkbox" /> {{ t('generator.upper') }}</label>
+        <label><input v-model="opts.digits" type="checkbox" /> {{ t('generator.digits') }}</label>
+        <label><input v-model="opts.symbols" type="checkbox" /> {{ t('generator.symbols') }}</label>
+        <label><input v-model="opts.avoidRepeats" type="checkbox" /> {{ t('generator.avoidRepeats') }}</label>
+        <label><input v-model="opts.excludeAmbiguous" type="checkbox" /> {{ t('generator.excludeAmbiguous') }}</label>
       </div>
 
       <div class="gen-output">
         <code v-if="password">{{ password }}</code>
-        <span v-else class="gen-placeholder">点击「生成」创建随机密码</span>
-        <button type="button" class="btn-sm" @click="generate">生成</button>
-        <button v-if="password" type="button" class="btn-sm btn-primary" @click="emit('use', password)">使用</button>
+        <span v-else class="gen-placeholder">{{ t('generator.placeholder') }}</span>
+        <button type="button" class="btn-sm" @click="generate">{{ t('generator.generate') }}</button>
+        <button v-if="password" type="button" class="btn-sm btn-primary" @click="emit('use', password)">{{ t('generator.use') }}</button>
       </div>
 
       <p v-if="error" role="alert" class="error">{{ error }}</p>

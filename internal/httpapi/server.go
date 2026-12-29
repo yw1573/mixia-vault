@@ -74,6 +74,7 @@ func (s managerStatus) Status(userID string) VaultStatus {
 
 func (s *Server) Handler() http.Handler {
 	return chain(s.mux,
+		languageMiddleware,
 		recoverMiddleware,
 		requestIDMiddleware,
 		bodyLimitMiddleware(1<<20, maxImportBytes+1),

@@ -2,6 +2,7 @@
 import { nextTick, ref, watch } from 'vue'
 import type { Group } from '../stores/vault'
 import EntryForm from './EntryForm.vue'
+import { t } from '../i18n'
 
 const props = defineProps<{ open: boolean; groups: Group[]; defaultGroupUuid?: string }>()
 const emit = defineEmits<{ save: [payload: Record<string, unknown>]; cancel: [] }>()
@@ -31,7 +32,7 @@ watch(() => props.open, async (open) => {
       aria-labelledby="entry-dialog-title"
       tabindex="-1"
     >
-      <h2 id="entry-dialog-title" class="entry-dialog-title">新建条目</h2>
+      <h2 id="entry-dialog-title" class="entry-dialog-title">{{ t('vault.newEntry') }}</h2>
       <div class="entry-dialog-body">
         <EntryForm :groups="groups" :default-group-uuid="defaultGroupUuid" @save="emit('save', $event)" />
       </div>

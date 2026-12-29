@@ -5,6 +5,8 @@ export default defineConfig({
   timeout: 60_000,
   use: {
     baseURL: 'http://127.0.0.1:5173',
+    // 固定浏览器语言，避免依赖本机系统语言；mixia.spec 断言中文界面
+    locale: 'zh-CN',
     trace: 'on-first-retry',
     // E2E 模拟网关注入的真实身份头（后端只接受 Ugreen-User-ID，无调试头后门）；
     // spec 内用 test.use 覆盖为运行级唯一 uid 做数据隔离

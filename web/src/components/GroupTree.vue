@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Group } from '../stores/vault'
+import { t } from '../i18n'
 import GroupNode from './GroupNode.vue'
 
 const props = defineProps<{ groups: Group[]; selected?: string }>()
@@ -12,12 +13,12 @@ function childrenOf(uuid: string) { return props.groups.filter((g) => g.parentUu
 </script>
 
 <template>
-  <nav class="group-tree" aria-label="分组">
+  <nav class="group-tree" :aria-label="t('common.groups')">
     <div class="tree-head">
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
       </svg>
-      <span>分组</span>
+      <span>{{ t('common.groups') }}</span>
     </div>
     <ul class="tree-list">
       <GroupNode

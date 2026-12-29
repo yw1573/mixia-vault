@@ -1,4 +1,5 @@
 import { getThirdToken } from '../ugos'
+import { locale } from '../i18n'
 
 export class ApiError extends Error {
   constructor(
@@ -30,6 +31,8 @@ export async function authHeaders(extra: Record<string, string> = {}) {
   if (csrfToken) headers.set('X-CSRF-Token', csrfToken)
   const ttk = await tokenProvider()
   if (ttk) headers.set('Ugreen-Ttk', ttk)
+  // 让后端按当前界面语言返回错误信息（zh-CN / en-US）
+  headers.set('Accept-Language', locale.value)
   return headers
 }
 
@@ -89,6 +92,7 @@ async function apiOnce<T>(path: string, init: RequestInit): Promise<T> {
   if (csrfToken) headers.set('X-CSRF-Token', csrfToken)
   const ttk = await tokenProvider()
   if (ttk) headers.set('Ugreen-Ttk', ttk)
+  headers.set('Accept-Language', locale.value)
 
   const res = await fetch(`/api/v1${path}`, {
     ...init,
