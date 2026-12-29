@@ -1,6 +1,6 @@
 spec_version: "2.1"
 app_id: com.yw1573.mixiavault
-version: 0.1.0
+version: 0.1.1
 support_arch:
   - amd64
   - arm64
