@@ -32,6 +32,19 @@ describe('api client', () => {
     await expect(api('/groups')).rejects.toMatchObject({ status: 423, code: 'E_VAULT_LOCKED' })
   })
 
+  it('keeps structured error details on ApiError', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({
+        error: { code: 'E_FILE_CORRUPT', message: 'corrupt', details: { backupAvailable: true } },
+      }),
+      { status: 422, headers: { 'Content-Type': 'application/json' } },
+    )))
+    await expect(api('/vault/unlock')).rejects.toMatchObject({
+      code: 'E_FILE_CORRUPT',
+      details: { backupAvailable: true },
+    })
+  })
+
   it('refreshes csrf and retries once on E_CSRF', async () => {
     setCSRFToken('stale')
     const fetchMock = vi.fn()

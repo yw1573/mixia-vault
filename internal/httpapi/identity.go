@@ -19,7 +19,9 @@ func userFromContext(ctx context.Context) (User, bool) {
 	return u, ok
 }
 
-func identityMiddleware(dev bool) middleware {
+// identityMiddleware 只接受网关注入的 Ugreen-User-ID，且必须恰好出现一次；
+// 没有其他身份来源，也不提供任何调试/开发用的替代头。
+func identityMiddleware() middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/api/v1/health" {
@@ -31,9 +33,6 @@ func identityMiddleware(dev bool) middleware {
 				return
 			}
 			idValues := r.Header.Values("Ugreen-User-ID")
-			if dev && len(idValues) == 0 {
-				idValues = r.Header.Values("X-Debug-User-ID")
-			}
 			if len(idValues) != 1 || idValues[0] == "" {
 				writeError(w, http.StatusForbidden, "E_FORBIDDEN", "身份不可信")
 				return

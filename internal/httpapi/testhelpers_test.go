@@ -25,7 +25,7 @@ func newTestHTTP(t *testing.T) *testHTTP {
 	cfg := config.Config{
 		DataDir:            t.TempDir(),
 		CookieSecure:       false,
-		DevInsecureHeaders: true,
+
 		IdleTimeout:        10 * time.Minute,
 	}
 	mgr := session.NewManager(cfg.IdleTimeout, time.Now)
@@ -41,7 +41,7 @@ func (h *testHTTP) context(t *testing.T, userID string) string {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodGet, h.ts.URL+"/api/v1/context", nil)
 	req.RemoteAddr = "127.0.0.1:1234"
-	req.Header.Set("X-Debug-User-ID", userID)
+	req.Header.Set("Ugreen-User-ID", userID)
 	rec := httptest.NewRecorder()
 	h.ts.Config.Handler.ServeHTTP(rec, req)
 	if rec.Code != 200 {
@@ -73,11 +73,11 @@ func (h *testHTTP) doRaw(t *testing.T, method, path string, body []byte, userID,
 	t.Helper()
 	req, _ := http.NewRequest(method, h.ts.URL+path, bytes.NewReader(body))
 	req.RemoteAddr = "127.0.0.1:1234"
-	req.Header.Set("X-Debug-User-ID", userID)
+	req.Header.Set("Ugreen-User-ID", userID)
 	req.Header.Set("Content-Type", "application/json")
 	if csrf != "" {
 		req.Header.Set("X-CSRF-Token", csrf)
-		req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
+		req.AddCookie(&http.Cookie{Name: csrfCookieName(userID), Value: csrf})
 	}
 	rec := httptest.NewRecorder()
 	h.ts.Config.Handler.ServeHTTP(rec, req)

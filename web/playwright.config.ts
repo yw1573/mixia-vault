@@ -6,9 +6,9 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:5173',
     trace: 'on-first-retry',
-    // 开发身份：后端 DEV_INSECURE_HEADERS=true 时信任 X-Debug-User-ID；
+    // E2E 模拟网关注入的真实身份头（后端只接受 Ugreen-User-ID，无调试头后门）；
     // spec 内用 test.use 覆盖为运行级唯一 uid 做数据隔离
-    extraHTTPHeaders: { 'X-Debug-User-ID': 'e2e-user' },
+    extraHTTPHeaders: { 'Ugreen-User-ID': 'e2e-user' },
   },
   projects: [
     {
@@ -25,7 +25,6 @@ export default defineConfig({
       port: 31573,
       timeout: 180_000, // go run 首次编译慢
       env: {
-        DEV_INSECURE_HEADERS: 'true',
         UGAPP_DATA_DIR: '.e2e-data',
         COOKIE_SECURE: 'false',
         IDLE_TIMEOUT_SECONDS: '600',

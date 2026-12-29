@@ -232,7 +232,7 @@ func TestVaultImportInvalidFormat(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	assertErrorJSON(t, rec, "E_FILE_CORRUPT")
+	assertErrorJSON(t, rec, "E_INVALID_FORMAT")
 }
 
 // TestVaultImportAcceptsMultiMiBBody 验证导入路径放宽到 64 MiB，
@@ -245,7 +245,7 @@ func TestVaultImportAcceptsMultiMiBBody(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	assertErrorJSON(t, rec, "E_FILE_CORRUPT")
+	assertErrorJSON(t, rec, "E_INVALID_FORMAT")
 }
 
 // TestVaultUnlockRateLimitedByHandler 通过 handler 真实走 Open 失败路径，
@@ -320,8 +320,9 @@ func TestVaultCreatePasswordRunes(t *testing.T) {
 	assertErrorJSON(t, rec, "E_VALIDATION")
 
 	// 8 个中文字符 = 24 字节，按 rune 计数应通过长度校验。
+	token2 := ts.context(t, "u2")
 	rec = ts.do(t, http.MethodPost, "/api/v1/vault/create",
-		map[string]any{"masterPassword": "密码密码密码密码"}, "u2", token)
+		map[string]any{"masterPassword": "密码密码密码密码"}, "u2", token2)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("multibyte password status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -386,8 +387,10 @@ func TestWriteVaultErrorMapping(t *testing.T) {
 		code   string
 	}{
 		{vault.ErrUnsupportedKDF, http.StatusUnprocessableEntity, "E_UNSUPPORTED_KDF"},
-		{vault.ErrInvalidFormat, http.StatusUnprocessableEntity, "E_FILE_CORRUPT"},
+		{vault.ErrInvalidFormat, http.StatusUnprocessableEntity, "E_INVALID_FORMAT"},
 		{vault.ErrCorrupt, http.StatusUnprocessableEntity, "E_FILE_CORRUPT"},
+		{vault.ErrBackupNotFound, http.StatusNotFound, "E_BACKUP_NOT_FOUND"},
+		{vault.ErrBackupUnusable, http.StatusUnprocessableEntity, "E_BACKUP_UNUSABLE"},
 		{vault.ErrUnsupportedContent, http.StatusUnprocessableEntity, "E_UNSUPPORTED_CONTENT"},
 		{vault.ErrConflict, http.StatusConflict, "E_CONFLICT"},
 		{vault.ErrVaultExists, http.StatusConflict, "E_VAULT_EXISTS"},
@@ -541,4 +544,279 @@ func TestVaultKDFQueueBeyondTwoSlots(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("create 在闸门释放后仍未完成")
 	}
+}
+
+// corruptVaultFile 翻转磁盘上 vault.kdbx 的一个字节，使其无法通过头部校验。
+func corruptVaultFile(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	corrupted := append([]byte(nil), data...)
+	corrupted[len(corrupted)/2] ^= 0xFF
+	if err := os.WriteFile(path, corrupted, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return corrupted
+}
+
+// seedVaultWithBackup 创建库并新建分组与条目：每次保存都会把上一版复制为 vault.kdbx.bak。
+func seedVaultWithBackup(t *testing.T, ts *testHTTP, token, userID string) string {
+	t.Helper()
+	createVault(t, ts, userID, token)
+	rec := ts.do(t, http.MethodPost, "/api/v1/groups", map[string]any{"name": "Work"}, userID, token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create group status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var g vault.Group
+	if err := json.Unmarshal(rec.Body.Bytes(), &g); err != nil {
+		t.Fatal(err)
+	}
+	rec = ts.do(t, http.MethodPost, "/api/v1/entries",
+		map[string]any{"groupUuid": g.UUID, "title": "GitHub", "password": "s3cret"}, userID, token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create entry status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = ts.do(t, http.MethodPost, "/api/v1/entries",
+		map[string]any{"groupUuid": g.UUID, "title": "GitLab"}, userID, token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create entry 2 status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = ts.do(t, http.MethodPost, "/api/v1/vault/lock", nil, userID, token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("lock status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	path, err := users.VaultPath(ts.s.cfg.DataDir, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path + ".bak"); err != nil {
+		t.Fatalf("backup not created: %v", err)
+	}
+	return path
+}
+
+type errorBody struct {
+	Error apiError `json:"error"`
+}
+
+func decodeErrorBody(t *testing.T, rec *httptest.ResponseRecorder) apiError {
+	t.Helper()
+	var body errorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode error body %q: %v", rec.Body.String(), err)
+	}
+	return body.Error
+}
+
+// TestVaultUnlockCorruptReportsBackupAvailable 断言损坏的库被明确报为 E_FILE_CORRUPT，
+// 并在存在 .bak 时通过 details.backupAvailable 告知前端可以恢复（不自动恢复）。
+func TestVaultUnlockCorruptReportsBackupAvailable(t *testing.T) {
+	ts := newTestHTTP(t)
+	token := ts.context(t, "u1")
+	path := seedVaultWithBackup(t, ts, token, "u1")
+	corruptVaultFile(t, path)
+
+	rec := ts.do(t, http.MethodPost, "/api/v1/vault/unlock",
+		map[string]any{"masterPassword": testPassword}, "u1", token)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	apiErr := decodeErrorBody(t, rec)
+	if apiErr.Code != "E_FILE_CORRUPT" {
+		t.Fatalf("code = %q, want E_FILE_CORRUPT", apiErr.Code)
+	}
+	details, ok := apiErr.Details.(map[string]any)
+	if !ok || details["backupAvailable"] != true {
+		t.Fatalf("details = %#v, want backupAvailable=true", apiErr.Details)
+	}
+	if !strings.Contains(apiErr.Message, "备份") {
+		t.Fatalf("message = %q, want hint about backup", apiErr.Message)
+	}
+	// 恢复必须经用户同意：解锁失败不得改动磁盘上的任何文件。
+	if _, err := os.Stat(path + ".corrupt"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unlock must not restore automatically, stat .corrupt err = %v", err)
+	}
+	if got := vaultContext(t, ts, "u1", token).Vault; got.Unlocked {
+		t.Fatal("vault must stay locked after corrupt error")
+	}
+}
+
+// TestVaultUnlockCorruptWithoutBackup 没有备份时不提供恢复入口，提示没有可用备份。
+func TestVaultUnlockCorruptWithoutBackup(t *testing.T) {
+	ts := newTestHTTP(t)
+	token := ts.context(t, "u1")
+	createVault(t, ts, "u1", token)
+	ts.do(t, http.MethodPost, "/api/v1/vault/lock", nil, "u1", token)
+	path, err := users.VaultPath(ts.s.cfg.DataDir, "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	corruptVaultFile(t, path)
+
+	rec := ts.do(t, http.MethodPost, "/api/v1/vault/unlock",
+		map[string]any{"masterPassword": testPassword}, "u1", token)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	apiErr := decodeErrorBody(t, rec)
+	if apiErr.Code != "E_FILE_CORRUPT" {
+		t.Fatalf("code = %q, want E_FILE_CORRUPT", apiErr.Code)
+	}
+	if apiErr.Details != nil {
+		t.Fatalf("details = %#v, want nil", apiErr.Details)
+	}
+	if !strings.Contains(apiErr.Message, "没有可用的备份") {
+		t.Fatalf("message = %q, want no-backup hint", apiErr.Message)
+	}
+}
+
+// TestVaultRestoreBackupRequiresConfirm 恢复必须带显式 confirm=true。
+func TestVaultRestoreBackupRequiresConfirm(t *testing.T) {
+	ts := newTestHTTP(t)
+	token := ts.context(t, "u1")
+	path := seedVaultWithBackup(t, ts, token, "u1")
+	corrupted := corruptVaultFile(t, path)
+
+	rec := ts.do(t, http.MethodPost, "/api/v1/vault/restore-backup",
+		map[string]any{"masterPassword": testPassword}, "u1", token)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	assertErrorJSON(t, rec, "E_VALIDATION")
+	// 未同意时文件原样保留。
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, corrupted) {
+		t.Fatal("vault file changed without confirmation")
+	}
+}
+
+// TestVaultRestoreBackupFlow 完整流程：损坏 → 解锁报损坏 → 同意后恢复 → 自动解锁且数据为备份版本。
+func TestVaultRestoreBackupFlow(t *testing.T) {
+	ts := newTestHTTP(t)
+	token := ts.context(t, "u1")
+	path := seedVaultWithBackup(t, ts, token, "u1")
+	bak, err := os.ReadFile(path + ".bak")
+	if err != nil {
+		t.Fatal(err)
+	}
+	corrupted := corruptVaultFile(t, path)
+
+	rec := ts.do(t, http.MethodPost, "/api/v1/vault/restore-backup",
+		map[string]any{"masterPassword": "wrong password", "confirm": true}, "u1", token)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong password status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	assertErrorJSON(t, rec, "E_INVALID_PASSWORD")
+
+	rec = ts.do(t, http.MethodPost, "/api/v1/vault/restore-backup",
+		map[string]any{"masterPassword": testPassword, "confirm": true}, "u1", token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("restore status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := vaultContext(t, ts, "u1", token).Vault; !got.Unlocked {
+		t.Fatal("vault should be unlocked after successful restore")
+	}
+	// 恢复出来的是备份版本：只有 GitHub（最后一次保存前的版本），没有 GitLab。
+	rec = ts.do(t, http.MethodGet, "/api/v1/entries?query=github", nil, "u1", token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("entries status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var list struct {
+		Entries []vault.EntrySummary `json:"entries"`
+		Total   int                  `json:"total"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if list.Total != 1 || list.Entries[0].Title != "GitHub" {
+		t.Fatalf("restored entries = %+v total=%d, want only GitHub", list.Entries, list.Total)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, bak) {
+		t.Fatal("vault.kdbx should equal backup content")
+	}
+	kept, err := os.ReadFile(path + ".corrupt")
+	if err != nil {
+		t.Fatalf("corrupt vault not preserved: %v", err)
+	}
+	if !bytes.Equal(kept, corrupted) {
+		t.Fatal("vault.kdbx.corrupt content mismatch")
+	}
+}
+
+// TestVaultRestoreBackupRejectsUnlocked 已解锁时拒绝恢复，避免覆盖活动会话。
+func TestVaultRestoreBackupRejectsUnlocked(t *testing.T) {
+	ts := newTestHTTP(t)
+	token := ts.context(t, "u1")
+	createVault(t, ts, "u1", token)
+	rec := ts.do(t, http.MethodPost, "/api/v1/vault/restore-backup",
+		map[string]any{"masterPassword": testPassword, "confirm": true}, "u1", token)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	assertErrorJSON(t, rec, "E_VAULT_UNLOCKED")
+}
+
+// TestVaultRestoreBackupErrors 备份缺失/不可用返回对应错误码，且不改动库文件。
+func TestVaultRestoreBackupErrors(t *testing.T) {
+	ts := newTestHTTP(t)
+	token := ts.context(t, "u1")
+	path := seedVaultWithBackup(t, ts, token, "u1")
+	corrupted := corruptVaultFile(t, path)
+
+	token2 := ts.context(t, "u2")
+	rec := ts.do(t, http.MethodPost, "/api/v1/vault/restore-backup",
+		map[string]any{"masterPassword": testPassword, "confirm": true}, "u2", token2)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("no backup status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	assertErrorJSON(t, rec, "E_BACKUP_NOT_FOUND")
+
+	if err := os.WriteFile(path+".bak", []byte("not a kdbx"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec = ts.do(t, http.MethodPost, "/api/v1/vault/restore-backup",
+		map[string]any{"masterPassword": testPassword, "confirm": true}, "u1", token)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unusable backup status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	assertErrorJSON(t, rec, "E_BACKUP_UNUSABLE")
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, corrupted) {
+		t.Fatal("vault file must not change when backup is unusable")
+	}
+}
+
+// TestVaultRestoreBackupRateLimited 恢复接口验证主密码，必须与解锁共用限速，
+// 否则可通过它绕过退避进行口令尝试。
+func TestVaultRestoreBackupRateLimited(t *testing.T) {
+	ts := newTestHTTP(t)
+	token := ts.context(t, "u1")
+	path := seedVaultWithBackup(t, ts, token, "u1")
+	corruptVaultFile(t, path)
+
+	for i := 0; i < 5; i++ {
+		rec := ts.do(t, http.MethodPost, "/api/v1/vault/restore-backup",
+			map[string]any{"masterPassword": "wrong password", "confirm": true}, "u1", token)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d status=%d body=%s", i+1, rec.Code, rec.Body.String())
+		}
+	}
+	rec := ts.do(t, http.MethodPost, "/api/v1/vault/restore-backup",
+		map[string]any{"masterPassword": testPassword, "confirm": true}, "u1", token)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	assertErrorJSON(t, rec, "E_RATE_LIMITED")
 }
