@@ -1,7 +1,12 @@
 import { getThirdToken } from '../ugos'
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string) {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public details?: Record<string, unknown>,
+  ) {
     super(message)
   }
 }
@@ -97,6 +102,7 @@ async function apiOnce<T>(path: string, init: RequestInit): Promise<T> {
       res.status,
       body?.error?.code ?? 'E_INTERNAL',
       body?.error?.message ?? res.statusText,
+      body?.error?.details,
     )
   }
   if (res.status === 204) return undefined as T

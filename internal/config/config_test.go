@@ -14,7 +14,6 @@ func clearEnv(t *testing.T) {
 		"UGAPP_LOG_DIR",
 		"IDLE_TIMEOUT_SECONDS",
 		"COOKIE_SECURE",
-		"DEV_INSECURE_HEADERS",
 	} {
 		t.Setenv(key, "")
 	}
@@ -37,9 +36,6 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if !cfg.CookieSecure {
 		t.Fatal("cookie secure should default true")
-	}
-	if cfg.DevInsecureHeaders {
-		t.Fatal("dev insecure headers should default false")
 	}
 }
 
@@ -117,32 +113,6 @@ func TestLoadRejectsInvalidCookieSecure(t *testing.T) {
 		t.Fatal("expected error")
 	}
 	if !strings.Contains(err.Error(), "COOKIE_SECURE") {
-		t.Fatalf("error should mention variable: %v", err)
-	}
-}
-
-func TestLoadDevInsecureHeaders(t *testing.T) {
-	clearEnv(t)
-	t.Setenv("DEV_INSECURE_HEADERS", "true")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !cfg.DevInsecureHeaders {
-		t.Fatal("dev insecure headers should be true")
-	}
-}
-
-func TestLoadRejectsInvalidDevInsecureHeaders(t *testing.T) {
-	clearEnv(t)
-	t.Setenv("DEV_INSECURE_HEADERS", "not-bool")
-
-	_, err := Load()
-	if err == nil {
-		t.Fatal("expected error")
-	}
-	if !strings.Contains(err.Error(), "DEV_INSECURE_HEADERS") {
 		t.Fatalf("error should mention variable: %v", err)
 	}
 }

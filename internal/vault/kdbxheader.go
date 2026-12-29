@@ -2,6 +2,7 @@ package vault
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -44,18 +45,54 @@ func InspectKDBX(data []byte) error {
 	return nil
 }
 
-func inspectKDBXFile(path string) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
+// validateKDBX4Structure 在不使用主密码的前提下校验 KDBX4 外层结构：
+// 头部字段帧、头部 SHA-256 与内容块帧边界。调用前 data 必须已通过 InspectKDBX。
+//
+// 头部 SHA-256 与密码无关：不匹配说明头部损坏，直接判为 ErrCorrupt，
+// 不会因为密码是否正确而产生歧义。内容块帧边界校验用于在进入 gokeepasslib
+// 解码前拦截截断/畸形文件——该库按帧长度直接切片，畸形输入可能触发 panic。
+func validateKDBX4Structure(data []byte) error {
+	// 签名与版本已由 InspectKDBX 校验，这里从 12 字节后开始遍历头部字段。
+	offset := 12
+	for {
+		if len(data)-offset < 5 {
+			return ErrCorrupt
+		}
+		id := data[offset]
+		length := int64(binary.LittleEndian.Uint32(data[offset+1 : offset+5]))
+		offset += 5
+		if length > int64(len(data)-offset) {
+			return ErrCorrupt
+		}
+		offset += int(length)
+		if id == 0 {
+			break
+		}
 	}
-	defer f.Close()
-	head := make([]byte, 8192)
-	n, err := io.ReadFull(f, head)
-	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
-		return err
+	headerEnd := offset
+	if len(data)-headerEnd < 64 {
+		return ErrCorrupt
 	}
-	return InspectKDBX(head[:n])
+	want := sha256.Sum256(data[:headerEnd])
+	if !bytes.Equal(want[:], data[headerEnd:headerEnd+32]) {
+		return ErrCorrupt
+	}
+	// KDBX4 内容块：每块 = 32 字节 HMAC + 4 字节长度 + 数据；长度为 0 的块结束。
+	pos := headerEnd + 64
+	for {
+		if len(data)-pos < 36 {
+			return ErrCorrupt
+		}
+		length := int64(binary.LittleEndian.Uint32(data[pos+32 : pos+36]))
+		pos += 36
+		if length > int64(len(data)-pos) {
+			return ErrCorrupt
+		}
+		pos += int(length)
+		if length == 0 {
+			return nil
+		}
+	}
 }
 
 // Import 从 r 读取 KDBX 内容写入 path；replace 为 false 时拒绝覆盖。

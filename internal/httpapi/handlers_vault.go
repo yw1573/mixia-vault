@@ -62,14 +62,21 @@ func createOptions(req createRequest) vault.CreateOptions {
 // vaultErrorOf 把已知 vault/session 哨兵错误映射为 (status, code, message)。
 func vaultErrorOf(err error) (int, string, string, bool) {
 	switch {
+	// 备份相关哨兵优先于其内部原因（如 ErrBackupUnusable 包裹了 ErrInvalidFormat）。
+	case errors.Is(err, vault.ErrBackupNotFound):
+		return http.StatusNotFound, "E_BACKUP_NOT_FOUND", "备份文件不存在", true
+	case errors.Is(err, vault.ErrBackupUnusable):
+		return http.StatusUnprocessableEntity, "E_BACKUP_UNUSABLE", "备份文件不可用，无法恢复", true
 	case errors.Is(err, session.ErrLocked), errors.Is(err, vault.ErrLocked):
 		return http.StatusLocked, "E_VAULT_LOCKED", "密码库已锁定", true
 	case errors.Is(err, vault.ErrUnsupportedKDF):
 		return http.StatusUnprocessableEntity, "E_UNSUPPORTED_KDF", "该数据库使用了暂不支持的 KDF", true
 	case errors.Is(err, vault.ErrUnsupportedContent):
 		return http.StatusUnprocessableEntity, "E_UNSUPPORTED_CONTENT", "该数据库包含暂不支持的附件", true
-	case errors.Is(err, vault.ErrInvalidFormat), errors.Is(err, vault.ErrCorrupt):
-		return http.StatusUnprocessableEntity, "E_FILE_CORRUPT", "数据库文件无效", true
+	case errors.Is(err, vault.ErrInvalidFormat):
+		return http.StatusUnprocessableEntity, "E_INVALID_FORMAT", "文件不是有效的 KDBX 数据库", true
+	case errors.Is(err, vault.ErrCorrupt):
+		return http.StatusUnprocessableEntity, "E_FILE_CORRUPT", "数据库文件损坏", true
 	case errors.Is(err, vault.ErrConflict):
 		return http.StatusConflict, "E_CONFLICT", "密码库已被外部修改", true
 	case errors.Is(err, vault.ErrVaultExists):
@@ -177,6 +184,77 @@ func (s *Server) handleVaultUnlock(w http.ResponseWriter, r *http.Request) {
 	<-s.kdfSlots
 	if err != nil {
 		// 只有口令错误计入退避；文件损坏/KDF 不支持等结构性错误不消耗尝试次数。
+		if errors.Is(err, vault.ErrWrongPassword) {
+			s.limiter.Fail(u.ID)
+		}
+		writeUnlockError(w, path, err)
+		return
+	}
+	s.limiter.Success(u.ID)
+	s.sessions.Adopt(u.ID, db)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// writeUnlockError 映射解锁错误；损坏/无效的库文件按备份是否存在给出不同提示，
+// 并在备份可用时通过 details.backupAvailable 告知前端展示"从备份恢复"入口。
+func writeUnlockError(w http.ResponseWriter, path string, err error) {
+	st, code, msg, ok := vaultErrorOf(err)
+	if !ok {
+		writeVaultError(w, err)
+		return
+	}
+	switch {
+	case errors.Is(err, vault.ErrCorrupt), errors.Is(err, vault.ErrInvalidFormat):
+		if _, statErr := os.Stat(path + ".bak"); statErr == nil {
+			writeErrorDetails(w, st, code, msg+"，可尝试从备份恢复", map[string]bool{"backupAvailable": true})
+		} else {
+			writeError(w, st, code, msg+"，且没有可用的备份文件")
+		}
+	default:
+		writeError(w, st, code, msg)
+	}
+}
+
+// restoreRequest 是 restore-backup 的请求体；Confirm 必须显式为 true，
+// 确保恢复动作经过用户明确同意，而不是被脚本误触发。
+type restoreRequest struct {
+	MasterPassword string `json:"masterPassword"`
+	Confirm        bool   `json:"confirm"`
+}
+
+// handleVaultRestore 在用户同意后，先用主密码验证备份确实可解锁，再以备份替换当前库。
+// 该接口同样会验证主密码，因此与解锁共用按用户的限速计数，避免绕过退避进行口令尝试。
+func (s *Server) handleVaultRestore(w http.ResponseWriter, r *http.Request) {
+	u, _ := userFromContext(r.Context())
+	var req restoreRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	if !req.Confirm {
+		writeError(w, http.StatusBadRequest, "E_VALIDATION", "需要确认后才能从备份恢复")
+		return
+	}
+	if s.sessions.Status(u.ID).Unlocked {
+		writeError(w, http.StatusConflict, "E_VAULT_UNLOCKED", "密码库处于解锁状态，请先锁定")
+		return
+	}
+	if wait, ok := s.limiter.Allow(u.ID); !ok {
+		w.Header().Set("Retry-After", itoaSeconds(wait))
+		writeError(w, http.StatusTooManyRequests, "E_RATE_LIMITED", "尝试过于频繁")
+		return
+	}
+	path, err := users.VaultPath(s.cfg.DataDir, u.ID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "E_VALIDATION", "用户标识无效")
+		return
+	}
+	pw := []byte(req.MasterPassword)
+	defer secure.Zero(pw)
+	s.kdfSlots <- struct{}{}
+	db, err := vault.RestoreBackup(path, pw)
+	<-s.kdfSlots
+	if err != nil {
 		if errors.Is(err, vault.ErrWrongPassword) {
 			s.limiter.Fail(u.ID)
 		}

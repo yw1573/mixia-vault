@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yw1573/mixia-vault/internal/config"
+	"github.com/yw1573/mixia-vault/internal/session"
 	"github.com/yw1573/mixia-vault/internal/users"
 )
 
@@ -24,7 +25,7 @@ func (f *fakeStatus) Status(userID string) VaultStatus {
 }
 
 func newCSRFTestServer() http.Handler {
-	s := New(config.Config{DataDir: "x", CookieSecure: false, DevInsecureHeaders: true})
+	s := New(config.Config{DataDir: "x", CookieSecure: false})
 	s.SetStatusProvider(&fakeStatus{})
 	return s.Handler()
 }
@@ -46,7 +47,7 @@ func TestCSRFHeaderOnlyWhenCookieMissing(t *testing.T) {
 	// 无 Cookie、头带已签发令牌 → 放行
 	req, _ := http.NewRequest(http.MethodPost, h.ts.URL+"/api/v1/vault/lock", nil)
 	req.RemoteAddr = "127.0.0.1:1234"
-	req.Header.Set("X-Debug-User-ID", "u1")
+	req.Header.Set("Ugreen-User-ID", "u1")
 	req.Header.Set("X-CSRF-Token", csrf)
 	rec := httptest.NewRecorder()
 	h.ts.Config.Handler.ServeHTTP(rec, req)
@@ -57,7 +58,7 @@ func TestCSRFHeaderOnlyWhenCookieMissing(t *testing.T) {
 	// 伪造令牌 → 403
 	req2, _ := http.NewRequest(http.MethodPost, h.ts.URL+"/api/v1/vault/lock", nil)
 	req2.RemoteAddr = "127.0.0.1:1234"
-	req2.Header.Set("X-Debug-User-ID", "u1")
+	req2.Header.Set("Ugreen-User-ID", "u1")
 	req2.Header.Set("X-CSRF-Token", strings.Repeat("x", 43))
 	rec2 := httptest.NewRecorder()
 	h.ts.Config.Handler.ServeHTTP(rec2, req2)
@@ -69,7 +70,7 @@ func TestCSRFHeaderOnlyWhenCookieMissing(t *testing.T) {
 func contextRequest() *http.Request {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/context", nil)
 	req.RemoteAddr = "127.0.0.1:1234"
-	req.Header.Set("X-Debug-User-ID", "u1")
+	req.Header.Set("Ugreen-User-ID", "u1")
 	return req
 }
 
@@ -101,7 +102,7 @@ func TestContextIssuesCSRF(t *testing.T) {
 		t.Fatal("missing csrf cookie")
 	}
 	c := cookies[0]
-	if c.Name != csrfCookieName {
+	if c.Name != csrfCookieName("u1") {
 		t.Fatalf("cookie name = %q", c.Name)
 	}
 	if len(c.Value) < 32 {
@@ -126,7 +127,7 @@ func TestContextIssuesCSRF(t *testing.T) {
 }
 
 func TestContextIdleTimeout(t *testing.T) {
-	s := New(config.Config{DataDir: "x", DevInsecureHeaders: true, IdleTimeout: 90 * time.Second})
+	s := New(config.Config{DataDir: "x", IdleTimeout: 90 * time.Second})
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, contextRequest())
 	if body := decodeContext(t, rec); body.IdleTimeoutSecond != 90 {
@@ -134,16 +135,32 @@ func TestContextIdleTimeout(t *testing.T) {
 	}
 }
 
+// TestContextIdleTimeoutFollowsSessionManager 断言 /context 返回当前生效的超时
+// （设置页修改后的值），而不是环境变量初值。
+func TestContextIdleTimeoutFollowsSessionManager(t *testing.T) {
+	s := New(config.Config{DataDir: "x", IdleTimeout: 90 * time.Second})
+	mgr := session.NewManager(90*time.Second, time.Now)
+	s.SetSessionManager(mgr)
+	mgr.SetIdle(300 * time.Second)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, contextRequest())
+	if body := decodeContext(t, rec); body.IdleTimeoutSecond != 300 {
+		t.Fatalf("idle = %d, want 300", body.IdleTimeoutSecond)
+	}
+}
+
 func TestContextReusesValidCookie(t *testing.T) {
 	h := newCSRFTestServer()
-	token := validToken()
-	// 浏览器携带的旧令牌在 /context 时登记为已签发
-	r1 := contextRequest()
-	r1.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
-	h.ServeHTTP(httptest.NewRecorder(), r1)
+	// 第一次 /context 为 u1 签发令牌（无 Cookie 进入）。
+	first := httptest.NewRecorder()
+	h.ServeHTTP(first, contextRequest())
+	token := decodeContext(t, first).CSRFToken
+	if token == "" {
+		t.Fatal("missing issued token")
+	}
 
 	req := contextRequest()
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
+	req.AddCookie(&http.Cookie{Name: csrfCookieName("u1"), Value: token})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if body := decodeContext(t, rec); body.CSRFToken != token {
@@ -154,10 +171,31 @@ func TestContextReusesValidCookie(t *testing.T) {
 	}
 }
 
+// TestContextDoesNotReuseUnissuedOrForeignCookie 断言浏览器自带的未签发的
+// Cookie 值不会被登记复用，也会被轮换为新令牌。
+func TestContextDoesNotReuseUnissuedOrForeignCookie(t *testing.T) {
+	h := newCSRFTestServer()
+	req := contextRequest()
+	req.AddCookie(&http.Cookie{Name: csrfCookieName("u1"), Value: validToken()})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	body := decodeContext(t, rec)
+	if body.CSRFToken == validToken() || len(body.CSRFToken) < 32 {
+		t.Fatalf("token = %q", body.CSRFToken)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("missing rotated cookie")
+	}
+	if cookies[0].Value != body.CSRFToken {
+		t.Fatalf("cookie = %q, body = %q", cookies[0].Value, body.CSRFToken)
+	}
+}
+
 func TestContextRotatesShortCookie(t *testing.T) {
 	h := newCSRFTestServer()
 	req := contextRequest()
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "short"})
+	req.AddCookie(&http.Cookie{Name: csrfCookieName("u1"), Value: "short"})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	body := decodeContext(t, rec)
@@ -173,9 +211,58 @@ func TestContextRotatesShortCookie(t *testing.T) {
 	}
 }
 
+// TestCSRFTokenBoundToUser 断言用户 A 的 CSRF 令牌不能用于用户 B 的写请求：
+// 无论是否携带 Cookie（含伪造同名/同值 Cookie），都返回 403。
+func TestCSRFTokenBoundToUser(t *testing.T) {
+	h := newTestHTTP(t)
+	tokenA := h.context(t, "u1")
+	if tokenA == "" {
+		t.Fatal("missing token for u1")
+	}
+
+	writeAs := func(userID string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/vault/lock", nil)
+		req.RemoteAddr = "127.0.0.1:1234"
+		req.Header.Set("Ugreen-User-ID", userID)
+		req.Header.Set("X-CSRF-Token", tokenA)
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		h.ts.Config.Handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// u2 仅凭请求头使用 u1 的令牌 → 拒绝。
+	if rec := writeAs("u2"); rec.Code != http.StatusForbidden {
+		t.Fatalf("u2 header-only with u1 token: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	assertErrorJSON(t, writeAs("u2"), "E_CSRF")
+	// u2 同时伪造同名 Cookie（值恰好等于 u1 令牌）→ 仍拒绝。
+	if rec := writeAs("u2", &http.Cookie{Name: csrfCookieName("u2"), Value: tokenA}); rec.Code != http.StatusForbidden {
+		t.Fatalf("u2 with matching fake cookie: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	// u1 自己使用仍然有效。
+	if rec := writeAs("u1", &http.Cookie{Name: csrfCookieName("u1"), Value: tokenA}); rec.Code != http.StatusOK {
+		t.Fatalf("u1 with own token: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// u2 的 /context 即使带着与 u1 相同值的 Cookie 也不复用，签发给 u2 自己的新令牌。
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/context", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set("Ugreen-User-ID", "u2")
+	req.AddCookie(&http.Cookie{Name: csrfCookieName("u2"), Value: tokenA})
+	rec2 := httptest.NewRecorder()
+	h.ts.Config.Handler.ServeHTTP(rec2, req)
+	body := decodeContext(t, rec2)
+	if body.CSRFToken == tokenA || body.CSRFToken == "" {
+		t.Fatalf("u2 token = %q, must be a fresh token", body.CSRFToken)
+	}
+}
+
 func TestContextCookieSecureFlag(t *testing.T) {
 	t.Run("https request sets Secure", func(t *testing.T) {
-		s := New(config.Config{DataDir: "x", CookieSecure: true, DevInsecureHeaders: true})
+		s := New(config.Config{DataDir: "x", CookieSecure: true})
 		rec := httptest.NewRecorder()
 		req := contextRequest()
 		req.Header.Set("X-Forwarded-Proto", "https")
@@ -193,7 +280,7 @@ func TestContextCookieSecureFlag(t *testing.T) {
 	})
 
 	t.Run("plain http request omits Secure", func(t *testing.T) {
-		s := New(config.Config{DataDir: "x", CookieSecure: true, DevInsecureHeaders: true})
+		s := New(config.Config{DataDir: "x", CookieSecure: true})
 		rec := httptest.NewRecorder()
 		s.Handler().ServeHTTP(rec, contextRequest())
 		cookies := rec.Result().Cookies()
@@ -206,7 +293,7 @@ func TestContextCookieSecureFlag(t *testing.T) {
 	})
 
 	t.Run("explicit disable wins", func(t *testing.T) {
-		s := New(config.Config{DataDir: "x", CookieSecure: false, DevInsecureHeaders: true})
+		s := New(config.Config{DataDir: "x", CookieSecure: false})
 		rec := httptest.NewRecorder()
 		req := contextRequest()
 		req.Header.Set("X-Forwarded-Proto", "https")
@@ -223,7 +310,7 @@ func TestContextCookieSecureFlag(t *testing.T) {
 
 func TestContextUsesStatusProvider(t *testing.T) {
 	status := &fakeStatus{st: VaultStatus{Exists: true, Unlocked: true, EntryCount: 3, GroupCount: 2}}
-	s := New(config.Config{DataDir: "x", DevInsecureHeaders: true})
+	s := New(config.Config{DataDir: "x"})
 	s.SetStatusProvider(status)
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, contextRequest())
@@ -237,7 +324,7 @@ func TestContextUsesStatusProvider(t *testing.T) {
 }
 
 func TestContextWithoutStatusProvider(t *testing.T) {
-	s := New(config.Config{DataDir: "x", DevInsecureHeaders: true})
+	s := New(config.Config{DataDir: "x"})
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, contextRequest())
 	if body := decodeContext(t, rec); body.Vault != (VaultStatus{}) {
@@ -258,7 +345,7 @@ func TestContextDetectsVaultFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("kdbx"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := New(config.Config{DataDir: dir, DevInsecureHeaders: true})
+	s := New(config.Config{DataDir: dir})
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, contextRequest())
 	if body := decodeContext(t, rec); !body.Vault.Exists {
@@ -267,10 +354,10 @@ func TestContextDetectsVaultFile(t *testing.T) {
 }
 
 func TestContextRequiresIdentity(t *testing.T) {
-	s := New(config.Config{DataDir: "x", DevInsecureHeaders: true})
+	s := New(config.Config{DataDir: "x"})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/context", nil)
 	req.RemoteAddr = "192.0.2.10:1234"
-	req.Header.Set("X-Debug-User-ID", "u1")
+	req.Header.Set("Ugreen-User-ID", "u1")
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
@@ -283,7 +370,7 @@ func TestWriteRequiresCSRF(t *testing.T) {
 	h := newCSRFTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/vault/lock", nil)
 	req.RemoteAddr = "127.0.0.1:1234"
-	req.Header.Set("X-Debug-User-ID", "u1")
+	req.Header.Set("Ugreen-User-ID", "u1")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
@@ -294,10 +381,12 @@ func TestWriteRequiresCSRF(t *testing.T) {
 
 func TestWriteRejectsMismatchedCSRF(t *testing.T) {
 	h := newCSRFTestServer()
+	token := validToken()
+	issuedTokens.Add(token, "u1")
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/vault/lock", nil)
 	req.RemoteAddr = "127.0.0.1:1234"
-	req.Header.Set("X-Debug-User-ID", "u1")
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: validToken()})
+	req.Header.Set("Ugreen-User-ID", "u1")
+	req.AddCookie(&http.Cookie{Name: csrfCookieName("u1"), Value: token})
 	req.Header.Set("X-CSRF-Token", strings.Repeat("z", 43))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -312,12 +401,13 @@ func TestWriteAcceptsMatchingCSRF(t *testing.T) {
 	h := chain(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		reached = true
 		w.WriteHeader(http.StatusNoContent)
-	}), identityMiddleware(true), csrfMiddleware(config.Config{}))
+	}), identityMiddleware(), csrfMiddleware(config.Config{}))
 	token := validToken()
+	issuedTokens.Add(token, "u1")
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/vault/lock", nil)
 	req.RemoteAddr = "127.0.0.1:1234"
-	req.Header.Set("X-Debug-User-ID", "u1")
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
+	req.Header.Set("Ugreen-User-ID", "u1")
+	req.AddCookie(&http.Cookie{Name: csrfCookieName("u1"), Value: token})
 	req.Header.Set("X-CSRF-Token", token)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -351,7 +441,7 @@ func TestCSRFEmptyCookieValue(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	req := httptest.NewRequest(http.MethodPost, "/anything", nil)
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: ""})
+	req.AddCookie(&http.Cookie{Name: csrfCookieName("u1"), Value: ""})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {

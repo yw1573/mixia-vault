@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test'
 // 每次运行都是全新用户（走 /setup 建库），无需清理 .e2e-data。
 const uid = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
-test.use({ extraHTTPHeaders: { 'X-Debug-User-ID': uid } })
+test.use({ extraHTTPHeaders: { 'Ugreen-User-ID': uid } })
 
 test('create vault, add group and entry, lock and unlock', async ({ page }) => {
   await page.goto('/')

@@ -49,9 +49,12 @@ mixia-vault（密匣）是上架绿联应用中心的 NAS 原生密码管理器�
                          └─ secure：敏感字节覆写、日志脱敏
                                    │
                                    ▼
-                UGAPP_DATA_DIR/users/<sha256(uid)>/
-                  ├─ vault.kdbx
-                  └─ vault.kdbx.bak
+                UGAPP_DATA_DIR/
+                  ├─ settings.json            （空闲超时等应用设置）
+                  └─ users/<sha256(uid)>/
+                       ├─ vault.kdbx
+                       ├─ vault.kdbx.bak
+                       └─ vault.kdbx.corrupt  （仅在执行过备份恢复后出现）
 ```
 
 ### 3.1 进程模型
@@ -96,20 +99,20 @@ rootfs_common/www/        前端构建产物
 
 ### 5.1 `cmd/mixiavault`
 
-- 参数：`--port`（默认 31573）、`--dev-insecure-headers`（仅本地开发）。
-- 从环境变量读取 `UGAPP_DATA_DIR`、`UGAPP_LOG_DIR`、`UGAPP_CACHE_DIR`、`IDLE_TIMEOUT_SECONDS`。
-- 监听地址固定 `127.0.0.1`；`--dev-insecure-headers` 也不改变监听地址。
-- HTTP 服务设置 `ReadHeaderTimeout`、`ReadTimeout`、`WriteTimeout`、`IdleTimeout`；每个请求生成 request ID 并写入日志。
+- 监听地址固定 `127.0.0.1:31573`，不提供任何调试或开发用身份开关。
+- 从环境变量读取 `UGAPP_DATA_DIR`、`UGAPP_LOG_DIR`、`IDLE_TIMEOUT_SECONDS`（仅作初值，运行期以 `settings.json` 为准）、`COOKIE_SECURE`。
+- HTTP 服务设置 `ReadHeaderTimeout`、`ReadTimeout`、`WriteTimeout`、`IdleTimeout`；每个请求生成 request ID 并写入 `X-Request-ID` 响应头。
 - 处理 `SIGTERM`/`SIGINT`：调用 `session.Manager.LockAll()`，关闭 HTTP 服务；最多等待 9 秒，KDF/保存不可中断时强制退出。保存使用原子写，不会留下半写文件。
+- `launcher/` 以 Go 1.23 构建的启动器先清除宿主注入的 `GODEBUG`，再 exec 真正的后端 `mixiavault-bin`（UGOS 沙箱未挂载 `/bin`，不能用 shell 脚本）。
 
 ### 5.2 `internal/httpapi`
 
-- 中间件顺序：panic 恢复 → 请求体上限 → 身份解析 → 来源校验 → CSRF → 限速 → 处理。
+- 中间件顺序：panic 恢复 → request ID → 请求体上限 → 安全响应头 → 身份解析 → CSRF。
 - 身份解析：
-  - 非开发模式：要求 `RemoteAddr` 为回环地址；`Ugreen-User-ID` 必须恰好出现一次且非空；`Ugreen-Ttk` 是否保留由真机验证决定，保留时校验非空；
-  - 身份头出现多次、或带客户端伪造痕迹时直接 403（fail closed）；
-  - 开发模式：允许通过 `X-Debug-User-ID` 指定用户，仅回环可用。
-- 统一错误响应：`{"error":{"code":"E_VAULT_LOCKED","message":"..."}}`。
+  - 要求 `RemoteAddr` 为回环地址；`Ugreen-User-ID` 必须恰好出现一次且非空；身份头出现多次或为空直接 403（fail closed）；
+  - **不存在任何调试用身份头（如 `X-Debug-User-ID`）或环境变量后门**，身份只来自网关头。
+- CSRF：所有非 GET/HEAD 请求必须携带 `X-CSRF-Token`，且令牌必须是本服务签发给当前用户的（见 9.2）；用户 A 的令牌对用户 B 一律无效。Cookie 名按用户区分：`mixia_csrf_<sha256(uid) 前 8 位十六进制>`。
+- 统一错误响应：`{"error":{"code":"E_VAULT_LOCKED","message":"..."}}`；部分错误附带结构化详情 `details`（如损坏库解锁失败时 `{"backupAvailable":true}`）。
 - 所有 API 响应带 `Cache-Control: no-store`。
 
 ### 5.3 `internal/session`
@@ -125,47 +128,28 @@ type UserVault struct {
 
 - `map[string]*UserVault`，键为 `Ugreen-User-ID`；注册表本身用 `sync.RWMutex` 保护。
 - 所有库操作在该用户互斥锁内执行；读操作同样加锁，因为 gokeepasslib 不是并发安全的。
-- `lastActivity` 只在持有该用户锁时读写；只有用户操作（解锁、CRUD、导出）刷新，`/context` 轮询不刷新。
-- 后台 goroutine 每 30 秒检查一次空闲超时；超时调用 `Lock(userID)`。
-- `Lock`：尽力覆写敏感字节、丢弃 `*vault.DB`、记录锁定时间。
+- `lastActivity` 只在持有该用户锁时读写；只有用户操作（解锁、CRUD、导出等 `WithVault`）刷新，`/context` 轮询不刷新。
+- 后台 goroutine 每 2 秒检查一次空闲超时；超时调用 `Lock(userID)`。
+- 空闲超时默认 120 秒，范围 30~86400 秒，可在设置页修改并持久化到 `settings.json`；`session.Manager.Idle()` 返回当前生效值，`/context` 按它返回。
+- `Lock`：调用 `db.Lock()`（对受保护字段 `LockProtectedEntries` 后丢弃 `*vault.DB` 引用），不承诺覆写 Go 字符串中的明文（见 9.5）。
 - 同一用户多会话共享同一 `UserVault`，因此锁定对所有会话同时生效。
 
 ### 5.4 `internal/vault`
 
-定义接口，隔离 HTTP 与 KDBX 细节：
+以 `*DB` 为核心对象（内部持有 `*gokeepasslib.Database`、路径与文件基线 `Baseline{Size, SHA256}`），提供包级函数与 DB 方法：
 
-```go
-type Baseline struct {
-    Size   int64
-    SHA256 [32]byte
-}
-
-type Service interface {
-    Create(path string, password []byte, opts CreateOptions) (*DB, error)
-    Open(path string, password []byte) (*DB, error)
-    Import(path string, r io.Reader) error
-    Save(path string, db *DB, expected Baseline) error
-    Export(path string, w io.Writer) error
-    Lock(db *DB)
-    Groups(db *DB) ([]Group, error)
-    CreateGroup(db *DB, g GroupInput) (Group, error)
-    UpdateGroup(db *DB, uuid string, g GroupPatch) (Group, error)
-    DeleteGroup(db *DB, uuid string) error
-    ListEntries(db *DB, q Query) ([]EntrySummary, error)
-    GetEntry(db *DB, uuid string) (EntryDetail, error)
-    CreateEntry(db *DB, e EntryInput) (EntryDetail, error)
-    UpdateEntry(db *DB, uuid string, e EntryPatch) (EntryDetail, error)
-    DeleteEntry(db *DB, uuid string) error
-}
-```
+- 包级：`Create(path, password, opts)`、`Open(path, password)`、`RestoreBackup(path, password)`、`Import(path, r, replace)`、`Export(path, w)`、`InspectKDBX(data)`。
+- DB 方法：`Save()`、`Lock()`、`Groups`、`CreateGroup`、`UpdateGroup`、`DeleteGroup`、`ListEntries`、`GetEntry`、`CreateEntry`、`UpdateEntry`、`DeleteEntry`、`ExportCSV`、`ImportCSV`。
+- 不在本层做 HTTP 错误处理；返回可判定的领域错误（`ErrWrongPassword`、`ErrCorrupt`、`ErrInvalidFormat`、`ErrUnsupportedKDF`、`ErrUnsupportedContent`、`ErrConflict`、`ErrBackupNotFound`、`ErrBackupUnusable` 等）。
 
 KDBX 实现要点：
 
-- 创建：`WithDatabaseKDBXVersion40()`；设置 Argon2d 参数与 AES-256；自动创建根分组。
-- 打开：由库自动识别 KDBX 版本与算法；读取后调用 `UnlockProtectedEntries()`；失败分类映射为错误码。
-- 保存：`LockProtectedEntries()` → `NewEncoder(w).Encode(db)`。
+- 创建：默认 `WithDatabaseKDBXVersion40()`（可选 4.1）；设置 Argon2d 参数与 AES-256（可选 ChaCha20）；自动创建根分组 `root`。
+- 打开与损坏判定：`InspectKDBX` 校验签名/版本/Argon2id 拒识 → `validateKDBX4Structure` 不依赖密码校验头部字段帧、头部 SHA-256 与内容块帧边界（畸形/截断判 `ErrCorrupt`，同时避免 gokeepasslib 对畸形帧切片越界 panic）→ 解码时仅“头部 HMAC 不匹配”归为 `ErrWrongPassword`（KDBX4 头部 HMAC 由主密码派生密钥计算），其余解码失败（块 HMAC、解压、XML、解开受保护字段）归为 `ErrCorrupt`。
+- 保存：`LockProtectedEntries()` → 备份旧库 → 原子写入新库（`Encode` 后恢复 `UnlockProtectedEntries`），基线与文件 SHA-256 不符时返回 `ErrConflict`。
+- 备份恢复：`RestoreBackup` 先以主密码完整验证 `vault.kdbx.bak` 可解锁；验证失败不改磁盘；通过后损坏文件改名保留为 `vault.kdbx.corrupt`，再原子写入备份内容为 `vault.kdbx`，并返回已解锁的新 DB（路径与基线已绑定到恢复后的文件）。
 - 保存前执行兼容性检查，见 10.3。
-- 不在本层做 HTTP 错误处理；返回可判定的领域错误。
+- 原子写：临时文件 → fsync → rename → 目录 fsync（目录 fsync 仅在 Linux 实现，其他平台为 no-op），见 `atomic*.go`。
 
 ### 5.5 `internal/users`
 
@@ -240,6 +224,9 @@ type EntryDetail struct {
 | POST | `/vault/lock` | 锁定当前用户的库 |
 | POST | `/vault/export` | 下载当前用户的加密库备份 |
 | POST | `/vault/import` | 导入用户已有的 `.kdbx`（首次或显式替换） |
+| POST | `/vault/restore-backup` | 经用户确认后以 `vault.kdbx.bak` 恢复损坏的库（请求体 `{"masterPassword","confirm":true}`） |
+| GET | `/export/csv?includePassword=0|1` | 导出 CSV（默认不含密码明文），公式注入前缀转义 |
+| POST | `/import/csv?strategy=skip|overwrite|rename` | 导入 CSV 到指定分组 |
 | GET | `/groups` | 分组树 |
 | POST | `/groups` | 创建分组 |
 | PATCH | `/groups/{uuid}` | 重命名/修改备注 |
@@ -250,18 +237,23 @@ type EntryDetail struct {
 | PATCH | `/entries/{uuid}` | 修改条目 |
 | DELETE | `/entries/{uuid}` | 删除条目 |
 | POST | `/password/generate` | 生成密码，不落日志 |
+| GET | `/settings` | 读取应用设置（空闲超时秒数） |
+| PUT | `/settings` | 修改应用设置（`idleTimeoutSeconds`，30~86400），立即生效并持久化 |
 
 ### 7.1 通用约定
 
 - 请求/响应 `Content-Type: application/json; charset=utf-8`。
 - 请求体上限 1 MiB；超过返回 413。
-- 写操作必须带 `X-CSRF-Token`，值与 `mixia_csrf` Cookie 一致。
+- 写操作必须带 `X-CSRF-Token`，且该令牌必须是本服务签发给当前用户的；对应用户的 Cookie（`mixia_csrf_<hash 前缀>`）存在时还须与请求头一致。
 - 分页参数：`page` 从 1 开始，`pageSize` 默认 100、最大 500。
 - 错误响应：
 
 ```json
 {"error":{"code":"E_VAULT_LOCKED","message":"密码库已锁定"}}
 ```
+
+- 部分错误附带 `details` 字段，例如损坏库解锁失败且存在备份时：
+  `{"error":{"code":"E_FILE_CORRUPT","message":"数据库文件损坏，可尝试从备份恢复","details":{"backupAvailable":true}}}`。
 
 ### 7.2 关键请求
 
@@ -318,9 +310,13 @@ type EntryDetail struct {
 | `E_VAULT_EXISTS` | 409 | 已存在库，重复创建 |
 | `E_VAULT_LOCKED` | 423 | 库未解锁 |
 | `E_CONFLICT` | 409 | 库文件在解锁后被外部修改 |
-| `E_FILE_CORRUPT` | 422 | KDBX 文件损坏或格式不支持 |
+| `E_FILE_CORRUPT` | 422 | KDBX 文件损坏（结构畸形/头部哈希或块 HMAC 失败/解码失败） |
+| `E_INVALID_FORMAT` | 422 | 不是有效的 KDBX4 文件（签名或版本不符） |
 | `E_UNSUPPORTED_KDF` | 422 | 库使用了 V0.01 不支持的 KDF（如 Argon2id） |
-| `E_UNSUPPORTED_CONTENT` | 422 | 库含 V0.01 无法安全保留的内容 |
+| `E_UNSUPPORTED_CONTENT` | 422 | 库含 V0.01 无法安全保留的内容（附件） |
+| `E_BACKUP_NOT_FOUND` | 404 | 不存在可用的 `vault.kdbx.bak` |
+| `E_BACKUP_UNUSABLE` | 422 | 备份文件损坏或格式不支持，无法用于恢复 |
+| `E_VAULT_UNLOCKED` | 409 | 库处于解锁状态，拒绝执行备份恢复 |
 | `E_VALIDATION` | 400 | 参数校验失败 |
 | `E_RATE_LIMITED` | 429 | 解锁尝试过多 |
 | `E_SAVE_FAILED` | 500 | 保存失败 |
@@ -339,9 +335,10 @@ type EntryDetail struct {
 ### 8.2 解锁与锁定
 
 - 解锁：`POST /vault/unlock`；成功后放入会话注册表，更新 `lastActivity`。
-- 失败：按用户累计失败次数，指数退避；成功清零。
-- 锁定：`POST /vault/lock`；覆写敏感字节，丢弃解密态。
-- 空闲：后台每 30 秒检查，超过 `IDLE_TIMEOUT_SECONDS`（默认 600）自动锁定。
+- 失败：只有主密码错误计入按用户的失败次数并指数退避，成功清零；文件损坏、KDF 不支持等结构性错误不消耗尝试次数，且按错误类型分别提示。
+- 损坏库：解锁返回 `E_FILE_CORRUPT`（或 `E_INVALID_FORMAT`），存在 `.bak` 时附带 `details.backupAvailable=true`；前端展示“从备份恢复…”入口，用户确认并输入主密码后调用 `POST /vault/restore-backup`，后端验证备份可解锁后替换并直接进入解锁态。解锁失败本身不修改任何文件。
+- 锁定：`POST /vault/lock`；加密受保护字段并丢弃解密态。
+- 空闲：后台每 2 秒检查，超过当前空闲超时（默认 120 秒，设置页可改 30~86400 秒，持久化到 `settings.json`；`IDLE_TIMEOUT_SECONDS` 仅作初值）自动锁定。
 - 前端收到 423 时跳转解锁页。
 
 ### 8.3 条目 CRUD 与保存
@@ -371,7 +368,12 @@ type EntryDetail struct {
 - 导入：`POST /vault/import` 接收原始 KDBX 字节（上限 64 MiB），先校验魔数、版本与 KDF，再原子落盘；已存在库时必须显式 `replace=true`，后端先把旧库原子备份为 `.bak`，UI 提示用户先下载导出。
 - 文件名 `vault-<UTC 时间戳>.kdbx`；响应 `no-store`。
 - UI 同时提示：卸载应用可能删除 `@appdata`，请先导出。
-- V0.01 不提供自动恢复流程；`.bak` 仅供用户在库损坏时手工替换（先停止应用、保留原件、重命名替换）。
+- 从备份恢复（`POST /vault/restore-backup`）：
+  1. 必须携带显式 `confirm: true` 与主密码；库处于解锁状态时拒绝（`E_VAULT_UNLOCKED`）；
+  2. 与解锁共用按用户的失败退避，防止通过恢复接口绕过限速猜测主密码；
+  3. 先用主密码完整验证 `vault.kdbx.bak` 可解锁；备份不存在返回 `E_BACKUP_NOT_FOUND`，备份损坏/不可用返回 `E_BACKUP_UNUSABLE`，密码错误返回 `E_INVALID_PASSWORD`，以上情况均不改动磁盘；
+  4. 验证通过后：当前损坏文件改名保留为 `vault.kdbx.corrupt`（覆盖更早的同类文件），以原子写入把备份内容安装为 `vault.kdbx`，备份文件本身保持不动；随后建立解锁态并返回成功。
+  5. 失败回滚：写入新库失败时尽力把 `vault.kdbx.corrupt` 改回 `vault.kdbx`。
 
 ### 8.6 保存的原子性
 
@@ -394,20 +396,20 @@ rename 之前任一步失败：删除临时文件，保留原文件与旧 bak，
 ### 9.1 身份信任模型
 
 - 后端只监听 `127.0.0.1`，拒绝非回环来源。
-- 只接受 `Ugreen-User-ID` 等网关头上报的身份；`Ugreen-User-ID` 必须恰好出现一次，重复头直接拒绝；`Ugreen-Ttk` 的存在性按真机验证结果决定是否强制。
+- 只接受 `Ugreen-User-ID` 等网关头上报的身份；`Ugreen-User-ID` 必须恰好出现一次，重复或为空直接拒绝；`Ugreen-Ttk` 的存在性按真机验证结果决定是否强制。
 - 真机必须验证网关会剥离或覆盖客户端同名头；若不会，本方案不成立，需改用网关签名或令牌绑定身份。
 - 不读取客户端自定义用户字段。
-- 开发模式通过显式 `--dev-insecure-headers` 开启，仅用于本机联调，不进入发布产物配置。
+- **不保留开发后门**：不存在 `--dev-insecure-headers`、`DEV_INSECURE_HEADERS` 环境变量或 `X-Debug-User-ID` 等调试身份头；本机联调与 E2E 同样直接使用 `Ugreen-User-ID`（回环来源）。
 - **待真机验证**：系统网关是否从回环地址转发；若不成立，需改为网关共享令牌或签名方案。
 
 ### 9.2 CSRF 与会话
 
-- `/context` 生成 32 字节随机 CSRF 令牌，写入 `mixia_csrf` Cookie（`Secure`、`SameSite=Strict`、`Path=/`，允许 JS 读取），并在响应体返回。
-- Cookie 已存在且格式合法时复用，不每次轮换，避免多个标签页互相失效。
-- 所有非 GET 请求必须带 `X-CSRF-Token`，与 Cookie 双提交比对。
+- `/context` 为当前用户生成 32 字节随机 CSRF 令牌，并在服务端记录 `sha256(token) → (userID, 签发时间)`（有效期 24 小时），写入按用户区分的 Cookie `mixia_csrf_<sha256(uid) 前 8 位十六进制>`（`SameSite=Strict`、`Path=/`，允许 JS 读取），同时在响应体返回。同一浏览器切换用户时各用户 Cookie 互不覆盖。
+- Cookie 已存在且**确为本用户签发且在有效期内**时复用，不每次轮换，避免多个标签页互相失效；未签发或属于其他用户的 Cookie 值一律不复用，直接签发新令牌。
+- 所有非 GET/HEAD 请求必须带 `X-CSRF-Token`，且令牌必须登记为签发给当前用户（用户 A 的令牌对用户 B 一律 403，无论是否携带 Cookie）；该用户 Cookie 存在时额外做双提交比对（与请求头一致）。WebView/宿主不转发 Cookie 时仅凭请求头，但也必须使用本服务签发给当前用户的令牌。
+- 不依赖 Cookie 的 `Secure` 标志做绑定判断；`Secure` 由 `COOKIE_SECURE` 与请求协议（TLS 或 `X-Forwarded-Proto: https`）决定，默认 true。
 - 前端收到 `E_CSRF` 时重新拉取 `/context` 并重试一次，处理多标签页令牌过期。
 - 身份不依赖自有 Cookie，完全来自网关；因此 CSRF 令牌只用于阻止跨站写入。本设计不使用自有会话 Cookie；若后续引入，必须设置 `HttpOnly`。
-- `Secure` 由 `COOKIE_SECURE` 控制（默认 true）；若真机确认 UGOS 走 HTTP，需显式关闭并在部署文档说明。
 - `/context` 轮询不刷新 `lastActivity`，避免空闲锁定永不触发。
 
 ### 9.3 解锁限速
@@ -415,22 +417,23 @@ rename 之前任一步失败：删除临时文件，保留原文件与旧 bak，
 - 按 `Ugreen-User-ID` 维护失败计数与 `nextAllowedAt`。
 - 连续失败 5 次后开始退避：1s、2s、4s、8s……上限 60s。
 - 超过限制返回 429 与 `Retry-After`。
-- 成功解锁清零；进程重启后计数重置（可接受）。
+- 解锁与备份恢复（`/vault/restore-backup`）共用同一计数：只有主密码错误计数，成功清零；进程重启后计数重置（可接受）。
+- 进程内同时进行的 KDF 派生出不超过 2 个（解锁、创建、恢复均受同一闸门约束），超出排队。
 
 ### 9.4 日志
 
 允许字段：事件名、用户 ID 的哈希前缀、条目/分组 UUID、耗时、错误码。
 禁止字段：主密码、密码、备注、KDBX 密钥、KDF 输出、请求/响应体、文件内容。
-- 使用 `slog` 封装，禁止直接 `fmt.Printf` 输出业务对象。
-- 标准输出由系统写入 `UGAPP_LOG_DIR/{appid}.log`；应用自行按大小轮转，保留有限份数。
+- 当前仅在启动失败、panic（含路径与堆栈）和恢复写回失败等路径使用 `slog` 输出，不记录业务对象或请求体；不包含密码、密钥等敏感值。
+- 标准输出由系统写入 `UGAPP_LOG_DIR/{appid}.log`；应用内暂未实现日志轮转。
 
-### 9.5 内存边界
+### 9.5 内存边界（如实说明）
 
-- 主密码在 handler 中转为 `[]byte`，使用后 `secure.Zero`。
+- 主密码在 handler 中转为 `[]byte`，使用后 `secure.Zero`；`gokeepasslib.NewPasswordCredentials(string(password))` 会把主密码复制为不可变字符串，该副本无法覆写，只能等 GC 回收。
 - 不把主密码存入 `session.UserVault`。
-- Go 的 GC、字符串不可变、HTTP/JSON 缓冲、socket、swap、core dump 均可能留下副本；文档与 UI 明确“尽力而为，不承诺绝对无残留”。
-- 锁定/关闭时对自有 `[]byte` 覆写；gokeepasslib 内部持有的密钥由其生命周期管理，不承诺完全清零。
-- gokeepasslib 在 `Credentials.Passphrase` 中保留 `sha256(主密码)`，保存时需要它。该值是预哈希而非明文，但进程 dump 后可低成本校验候选密码；锁定/关闭时必须清零并丢弃 DB，文档安全边界需写明这一点。
+- 条目、备注明文保存在 gokeepasslib 的 Go 字符串结构中；`DB.Lock()` 仅执行 `LockProtectedEntries()` 后把 `db.inner` 置 nil，**不会也不可能覆写这些字符串**。
+- Go 的 GC、字符串不可变、HTTP/JSON 缓冲、socket、swap、core dump 均可能留下副本；文档与 UI 明确“尽力而为，不承诺绝对无残留”，不承诺抵御宿主 root 或进程内存 dump。
+- gokeepasslib 在 `Credentials.Passphrase` 中保留 `sha256(主密码)`，保存时需要它。该值是预哈希而非明文，但进程 dump 后可低成本校验候选密码；锁定/关闭时丢弃 DB 引用，不承诺完全清零。
 
 ### 9.6 输入与路径
 
@@ -501,11 +504,12 @@ gokeepasslib 会从内部模型重建 XML，存在丢失未建模字段的风险
 | `/unlock` | 解锁 |
 | `/vault` | 分组树 + 条目列表 + 搜索 |
 | `/vault/entry/:uuid` | 条目详情/编辑 |
-| `/settings` | 显示全局空闲超时（只读）、剪贴板超时、导出备份、锁定 |
+| `/settings` | 空闲锁定超时（可修改，30~86400 秒）、剪贴板超时、CSV 导入导出、备份导出 |
 
 使用 hash 路由，`base: './'`，避免网关路径与刷新问题（真机确认）。
 
-- 全局空闲超时通过 `project.yaml` 的 `parameters` 注入环境变量 `IDLE_TIMEOUT_SECONDS`，在 UGOS 应用设置页修改，重启应用后生效；前端设置页只展示，不提供写接口。
+- 空闲超时保存在 `settings.json`（默认 120 秒），设置页通过 `PUT /settings` 修改后立即生效；环境变量 `IDLE_TIMEOUT_SECONDS` 仅作为初值。
+- 解锁页在库损坏且存在可用备份时展示“从备份恢复…”入口，需用户在弹出的确认对话框中同意后才会调用恢复接口。
 
 ### 11.2 状态与请求
 
@@ -637,3 +641,7 @@ ugcli pack --arch all --build 1
 | ADR-006 | 库文件放 `UGAPP_DATA_DIR/users/<hash(uid)>` | 隔离清晰，不依赖用户手动授权目录 |
 | ADR-007 | 不引入独立桌面程序 | PC 客户端只是宿主，复用同一 Web 应用 |
 | ADR-008 | 提供 `/vault/import` 上传已有 `.kdbx` | 满足“打开已有库”，且应用数据目录不对用户可见 |
+| ADR-009 | 损坏判定不依赖密码（头部 SHA-256 / 结构帧），仅头部 HMAC 失败归为密码错误 | 避免损坏库被误报为“主密码不正确”，使备份恢复入口可被正确触发 |
+| ADR-010 | 备份恢复必须经用户明确同意（`confirm:true` + 前端确认对话框）且先用密码验证备份 | 不自动改动用户数据；验证失败不改磁盘 |
+| ADR-011 | CSRF 令牌与签发用户绑定，Cookie 名按用户区分 | 杜绝用户 A 的令牌被用于用户 B 的请求；同浏览器多用户互不覆盖 |
+| ADR-012 | 移除开发身份后门（`DEV_INSECURE_HEADERS` / `X-Debug-User-ID`） | 发布产物不含任何绕过网关身份校验的开关 |

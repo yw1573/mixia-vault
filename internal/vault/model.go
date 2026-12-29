@@ -107,6 +107,8 @@ var (
 	ErrLocked             = errors.New("vault locked")
 	ErrNotFound           = errors.New("not found")
 	ErrRootGroup          = errors.New("root group is protected")
+	ErrBackupNotFound     = errors.New("backup not found")
+	ErrBackupUnusable     = errors.New("backup unusable")
 )
 
 // normalizeCreateOptions 校验并填默认值；非法参数不会进入 KDF 计算。

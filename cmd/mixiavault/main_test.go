@@ -80,7 +80,7 @@ func TestRunServerLockAllOnShutdown(t *testing.T) {
 		Addr:               addr,
 		DataDir:            t.TempDir(),
 		IdleTimeout:        10 * time.Minute,
-		DevInsecureHeaders: true,
+
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
@@ -89,7 +89,7 @@ func TestRunServerLockAllOnShutdown(t *testing.T) {
 
 	client := &http.Client{Timeout: 2 * time.Second}
 	req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/api/v1/context", nil)
-	req.Header.Set("X-Debug-User-ID", "u1")
+	req.Header.Set("Ugreen-User-ID", "u1")
 	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("context: %v", err)
@@ -98,17 +98,21 @@ func TestRunServerLockAllOnShutdown(t *testing.T) {
 		CSRF string `json:"csrfToken"`
 	}
 	err = json.NewDecoder(resp.Body).Decode(&ctxBody)
+	ctxCookies := resp.Cookies()
 	_ = resp.Body.Close()
 	if err != nil || ctxBody.CSRF == "" {
 		t.Fatalf("decode context: csrf=%q err=%v", ctxBody.CSRF, err)
 	}
+	if len(ctxCookies) == 0 {
+		t.Fatal("context did not set csrf cookie")
+	}
 
 	createReq, _ := http.NewRequest(http.MethodPost, "http://"+addr+"/api/v1/vault/create",
 		strings.NewReader(`{"masterPassword":"correct horse battery staple"}`))
-	createReq.Header.Set("X-Debug-User-ID", "u1")
+	createReq.Header.Set("Ugreen-User-ID", "u1")
 	createReq.Header.Set("Content-Type", "application/json")
 	createReq.Header.Set("X-CSRF-Token", ctxBody.CSRF)
-	createReq.AddCookie(&http.Cookie{Name: "mixia_csrf", Value: ctxBody.CSRF})
+	createReq.AddCookie(ctxCookies[0])
 	createResp, err := client.Do(createReq)
 	if err != nil {
 		t.Fatalf("create: %v", err)
