@@ -3,10 +3,12 @@ app_id: com.yw1573.mixiavault
 version: 0.1.0
 support_arch:
   - amd64
+  - arm64
 product_series:
   - nasync
 supports:
   - pc
+  - app
 # 是否为 Docker 应用
 is_docker_app: false
 port: 31573
@@ -46,13 +48,13 @@ technical_support_link:
 i18n:
   en-US:
     name: mixiavault
-    description: Native KDBX4 password manager for UGNAS (UGOS Pro), opened from the browser desktop or the UNGREEN Cloud PC client, KeePass compatible with strong memory safety.
+    description: Native KDBX4 password manager for UGNAS (UGOS Pro), opened from the browser desktop, UNGREEN Cloud PC client, or mobile client; KeePass compatible with strong memory safety.
     author: yw1573
     official: https://github.com/yw1573/mixia-vault
     help: https://github.com/yw1573/mixia-vault
   zh-CN:
     name: 密匣
-    description: 绿联 NAS 原生 KDBX4 密码管理器，兼容 KeePass，通过浏览器桌面或绿联云 PC 客户端打开，重视内存安全。
+    description: 绿联 NAS 原生 KDBX4 密码管理器，兼容 KeePass，通过浏览器桌面、绿联云 PC 客户端或手机客户端打开，重视内存安全。
     author: yw1573
     official: https://github.com/yw1573/mixia-vault
     help: https://github.com/yw1573/mixia-vault

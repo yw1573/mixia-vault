@@ -460,6 +460,7 @@ async function lock() {
     flex-wrap: wrap;
     height: auto;
     padding: 8px 10px;
+    gap: 8px;
   }
 
   .search-box {
@@ -468,10 +469,19 @@ async function lock() {
     order: -1;
   }
 
+  /* 移动端四个工具按钮等宽平分一行，收紧内边距与字号避免横向溢出被裁剪 */
   .toolbar-actions {
     margin-left: 0;
     width: 100%;
-    overflow-x: auto;
+    gap: 4px;
+  }
+
+  .toolbar-actions button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 6px;
+    gap: 4px;
+    font-size: 12px;
   }
 
   .columns {
@@ -482,7 +492,7 @@ async function lock() {
 
   .col-tree {
     grid-row: auto;
-    max-height: 180px;
+    max-height: 220px;
     border-right: none;
     border-bottom: 1px solid var(--border);
   }

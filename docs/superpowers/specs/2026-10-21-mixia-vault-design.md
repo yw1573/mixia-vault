@@ -17,7 +17,7 @@ mixia-vault（密匣）是上架绿联应用中心的 NAS 原生密码管理器�
 
 ### 非目标（V0.01 明确不做）
 
-云同步、WebDAV、密钥文件、YubiKey、数据库共享、附件、自动填充、独立桌面程序、CLI/TUI、移动端与 TV 端、审计日志、多版本备份链。
+云同步、WebDAV、密钥文件、YubiKey、数据库共享、附件、自动填充、独立桌面程序、CLI/TUI、TV 端、审计日志、多版本备份链。移动端通过绿联云手机客户端以 `open_type: inner` 打开同一 Web 应用（`supports` 含 `app`，前端已做 ≤720px 响应式适配）。
 
 ## 2. 产品形态与运行约束
 
@@ -593,7 +593,7 @@ ugcli pack --arch all --build 1
 - 必须在 Linux 上打包，保留 `0755` 执行位。
 - 图标：256×256 PNG，<100 KB。
 - 版本号建议从 `0.01.0` 调整为 `0.1.0`（`x.y.z` 语义更规范，待确认）。
-- `project.yaml` 同步修正：`allow_add_access_path` 改为 `false`（V0.01 不使用用户目录）；原生二进制目录由 `images/` 改为 `bin/`；健康检查路径为 `/api/v1/health`；保持 `supports: [pc]`、`open_type: inner`、`only_admin: false`（多用户）。
+- `project.yaml` 同步修正：`allow_add_access_path` 改为 `false`（V0.01 不使用用户目录）；原生二进制目录由 `images/` 改为 `bin/`；健康检查路径为 `/api/v1/health`；`supports: [pc, app]`（桌面端与移动端）、`open_type: inner`、`only_admin: false`（多用户）。
 
 ### 13.3 CI
 
