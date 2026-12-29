@@ -166,7 +166,7 @@
 
 ## V0.02 增强迭代需求
 
-> 当前实现状态（2026-12-29）：CSV 导入导出已实现（`GET /export/csv`、`POST /import/csv` 与设置页入口）；i18n 国际化、Argon2id 读写、KDBX3 只读尚未实现，前端文案为硬编码简体中文。
+> 当前实现状态：CSV 导入导出已实现（`GET /export/csv`、`POST /import/csv` 与设置页入口）；i18n 国际化已实现——支持简体中文 / English，按浏览器语言自动选择（非中文回退英语），设置页可实时切换并持久化到 `localStorage`，后端错误信息按 `Accept-Language` 返回对应语言；Argon2id 读写、KDBX3 只读尚未实现。
 
 ### KeePass 文件兼容性
 

@@ -6,6 +6,7 @@ import { useContextStore } from '../stores/context'
 import { api, ApiError } from '../api/client'
 import { clearIfMatched } from '../clipboard'
 import { dialog } from '../dialog'
+import { t } from '../i18n'
 import GroupTree from '../components/GroupTree.vue'
 import EntryList from '../components/EntryList.vue'
 import EntryDetailPanel from '../components/EntryDetailPanel.vue'
@@ -72,7 +73,11 @@ async function openEntry(uuid: string) {
 }
 
 async function onCreateGroup() {
-  const name = await dialog.prompt({ title: '新建分组', fieldLabel: '分组名称', confirmText: '创建' })
+  const name = await dialog.prompt({
+    title: t('vault.newGroup'),
+    fieldLabel: t('vault.groupNameLabel'),
+    confirmText: t('common.create'),
+  })
   if (!name) return
   try {
     await store.createGroup(name, selectedGroup.value)
@@ -81,10 +86,10 @@ async function onCreateGroup() {
 
 async function onDeleteGroup(uuid: string) {
   const ok = await dialog.confirm({
-    title: '删除分组',
-    message: '删除该分组及其所有子分组和条目？',
+    title: t('vault.deleteGroupTitle'),
+    message: t('vault.deleteGroupMessage'),
     danger: true,
-    confirmText: '删除',
+    confirmText: t('common.delete'),
   })
   if (!ok) return
   try {
@@ -123,10 +128,10 @@ async function onSaveEntry(payload: Record<string, unknown>) {
 async function onDeleteEntry() {
   if (!selectedEntry.value) return
   const ok = await dialog.confirm({
-    title: '删除条目',
-    message: '删除该条目？',
+    title: t('vault.deleteEntryTitle'),
+    message: t('vault.deleteEntryMessage'),
     danger: true,
-    confirmText: '删除',
+    confirmText: t('common.delete'),
   })
   if (!ok) return
   error.value = ''
@@ -165,35 +170,35 @@ async function lock() {
           <circle cx="11" cy="11" r="6.5" />
           <path d="m16 16 4.5 4.5" />
         </svg>
-        <input id="vault-search" data-testid="search" v-model="search" placeholder="搜索标题、用户名、网址" @input="onSearch" />
+        <input id="vault-search" data-testid="search" v-model="search" :placeholder="t('vault.searchPlaceholder')" @input="onSearch" />
       </div>
       <div class="toolbar-actions">
         <button type="button" class="btn-primary" data-testid="new-entry" @click="showNewEntry = true">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 5v14M5 12h14" />
           </svg>
-          新建条目
+          {{ t('vault.newEntry') }}
         </button>
         <button type="button" @click="onCreateGroup">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
             <path d="M12 11v5m-2.5-2.5h5" />
           </svg>
-          新建分组
+          {{ t('vault.newGroup') }}
         </button>
         <button type="button" @click="router.push('/settings')">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z" />
           </svg>
-          设置
+          {{ t('vault.settings') }}
         </button>
         <button type="button" @click="lock">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="4" y="10" width="16" height="10" rx="2" />
             <path d="M8 10V7a4 4 0 0 1 8 0v3" />
           </svg>
-          锁定
+          {{ t('vault.lock') }}
         </button>
       </div>
     </header>
@@ -207,15 +212,15 @@ async function lock() {
 
       <section class="col-list">
         <div class="list-head">
-          <span>共 {{ store.total }} 条</span>
+          <span>{{ t('vault.count', { count: store.total }) }}</span>
           <div class="pager">
-            <button type="button" class="btn-sm" data-testid="page-prev" :disabled="store.page <= 1" @click="gotoPage(store.page - 1)">上一页</button>
-            <button type="button" class="btn-sm" data-testid="page-next" :disabled="store.page * ENTRY_PAGE_SIZE >= store.total" @click="gotoPage(store.page + 1)">下一页</button>
+            <button type="button" class="btn-sm" data-testid="page-prev" :disabled="store.page <= 1" @click="gotoPage(store.page - 1)">{{ t('vault.prevPage') }}</button>
+            <button type="button" class="btn-sm" data-testid="page-next" :disabled="store.page * ENTRY_PAGE_SIZE >= store.total" @click="gotoPage(store.page + 1)">{{ t('vault.nextPage') }}</button>
           </div>
         </div>
         <div class="list-scroll">
           <EntryList :entries="store.entries" :selected="selectedEntry?.uuid" @select="openEntry" />
-          <p v-if="!store.entries.length" class="list-empty">没有条目</p>
+          <p v-if="!store.entries.length" class="list-empty">{{ t('vault.noEntries') }}</p>
         </div>
       </section>
 
@@ -232,7 +237,7 @@ async function lock() {
             <rect x="4" y="4" width="16" height="16" rx="2" />
             <path d="M8 9h8M8 13h5" />
           </svg>
-          <span>选择条目查看详情</span>
+          <span>{{ t('vault.selectEntryHint') }}</span>
         </div>
       </section>
     </div>
@@ -246,9 +251,9 @@ async function lock() {
     />
 
     <footer class="statusbar" data-testid="statusbar">
-      <span class="stat">总条目 <strong data-testid="entry-total">{{ store.total }}</strong></span>
+      <span class="stat">{{ t('vault.totalEntries') }} <strong data-testid="entry-total">{{ store.total }}</strong></span>
       <span class="stat">
-        <span class="lock-label">自动锁定</span>
+        <span class="lock-label">{{ t('vault.autoLock') }}</span>
         <span class="progress" role="progressbar" :aria-valuenow="Math.round(idle.progressPercent())" aria-valuemin="0" aria-valuemax="100">
           <span class="progress-fill" :class="idle.stateClass()" :style="{ width: idle.progressPercent() + '%' }"></span>
         </span>

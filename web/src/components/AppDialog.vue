@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
+import { t } from '../i18n'
 
 const props = withDefaults(defineProps<{
   open: boolean
@@ -12,8 +13,8 @@ const props = withDefaults(defineProps<{
   cancelText?: string
   danger?: boolean
 }>(), {
-  confirmText: '确定',
-  cancelText: '取消',
+  confirmText: '',
+  cancelText: '',
   danger: false,
 })
 
@@ -68,7 +69,7 @@ function onCancel() {
         />
       </div>
       <div class="dialog-actions">
-        <button type="button" data-testid="dialog-cancel" @click="onCancel">{{ cancelText }}</button>
+        <button type="button" data-testid="dialog-cancel" @click="onCancel">{{ cancelText || t('common.cancel') }}</button>
         <button
           type="button"
           class="btn-primary"
@@ -76,7 +77,7 @@ function onCancel() {
           data-testid="dialog-confirm"
           @click="onConfirm"
         >
-          {{ confirmText }}
+          {{ confirmText || t('common.confirm') }}
         </button>
       </div>
     </div>

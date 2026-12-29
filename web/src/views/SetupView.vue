@@ -3,6 +3,7 @@ import { nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { useContextStore } from '../stores/context'
+import { t } from '../i18n'
 
 const router = useRouter()
 const context = useContextStore()
@@ -23,8 +24,8 @@ onMounted(async () => {
 
 async function submit() {
   error.value = ''
-  if (password.value.length < 8) { error.value = '主密码至少 8 个字符'; return }
-  if (password.value !== confirm.value) { error.value = '两次输入的主密码不一致'; return }
+  if (password.value.length < 8) { error.value = t('setup.passwordTooShort'); return }
+  if (password.value !== confirm.value) { error.value = t('setup.passwordMismatch'); return }
   try {
     await api('/vault/create', {
       method: 'POST',
@@ -69,31 +70,31 @@ async function onFile(ev: Event) {
             <path d="M8 10V7a4 4 0 0 1 8 0v3" />
           </svg>
         </span>
-        <span>密匣</span>
+        <span>{{ t('app.name') }}</span>
       </div>
-      <h1>创建密码库</h1>
-      <p class="auth-subtitle">设置一个主密码，用于加密保存在 NAS 上的密码库。</p>
+      <h1>{{ t('setup.title') }}</h1>
+      <p class="auth-subtitle">{{ t('setup.subtitle') }}</p>
 
       <form @submit.prevent="submit">
         <div class="field">
-          <label for="setup-password">主密码</label>
+          <label for="setup-password">{{ t('unlock.masterPassword') }}</label>
           <input id="setup-password" ref="passwordInput" data-testid="password" v-model="password" type="password" autocomplete="new-password" />
         </div>
         <div class="field">
-          <label for="setup-confirm">确认主密码</label>
+          <label for="setup-confirm">{{ t('setup.confirmPassword') }}</label>
           <input id="setup-confirm" data-testid="confirm" v-model="confirm" type="password" autocomplete="new-password" />
         </div>
-        <button type="submit" class="btn-primary btn-block auth-submit">创建</button>
+        <button type="submit" class="btn-primary btn-block auth-submit">{{ t('setup.submit') }}</button>
       </form>
       <p v-if="error" role="alert" class="error">{{ error }}</p>
 
       <div class="divider"></div>
-      <h2>导入已有 .kdbx</h2>
+      <h2>{{ t('setup.importHeading') }}</h2>
       <div class="import-row">
-        <label class="checkbox"><input v-model="replace" type="checkbox" /> 替换现有密码库</label>
+        <label class="checkbox"><input v-model="replace" type="checkbox" /> {{ t('setup.replaceExisting') }}</label>
         <input id="setup-import" data-testid="import" class="file-input" type="file" accept=".kdbx" :disabled="importing" @change="onFile" />
       </div>
-      <p class="hint">导入后需使用原密码库的主密码解锁。</p>
+      <p class="hint">{{ t('setup.importHint') }}</p>
     </div>
   </main>
 </template>

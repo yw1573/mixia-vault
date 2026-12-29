@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCSRFToken, setTokenProvider } from '../api/client'
 import { setDialogApi } from '../dialog'
+import { setLocale } from '../i18n'
 import SettingsView from './SettingsView.vue'
 
 const contextBody = {
@@ -77,6 +78,7 @@ function saveButton(wrapper: ReturnType<typeof mountView>) {
 
 describe('SettingsView idle timeout', () => {
   beforeEach(() => {
+    setLocale('zh-CN')
     setCSRFToken('csrf-1')
     setTokenProvider(async () => '')
     vi.unstubAllGlobals()
@@ -120,6 +122,7 @@ describe('SettingsView CSV', () => {
   let confirmMock: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
+    setLocale('zh-CN')
     setCSRFToken('csrf-1')
     setTokenProvider(async () => '')
     vi.unstubAllGlobals()
@@ -191,5 +194,28 @@ describe('SettingsView CSV', () => {
     await vi.waitFor(() => {
       expect(wrapper.text()).toContain('已导入 2 条，跳过 1 条，失败 0 条，新建分组 1 个')
     })
+  })
+})
+
+describe('SettingsView language', () => {
+  beforeEach(() => {
+    setLocale('zh-CN')
+    setCSRFToken('csrf-1')
+    setTokenProvider(async () => '')
+    vi.unstubAllGlobals()
+    stubFetch(600)
+  })
+
+  it('switches UI language immediately without reload', async () => {
+    const wrapper = mountView()
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="locale-select"]').exists()).toBe(true))
+    expect(wrapper.text()).toContain('空闲自动锁定秒数')
+
+    await wrapper.find('[data-testid="locale-select"]').setValue('en-US')
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('Idle auto-lock (seconds)')
+      expect(wrapper.text()).toContain('Danger Zone')
+    })
+    expect(wrapper.text()).not.toContain('空闲自动锁定秒数')
   })
 })

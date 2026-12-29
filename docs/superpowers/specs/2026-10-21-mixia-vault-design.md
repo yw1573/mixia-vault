@@ -531,6 +531,15 @@ gokeepasslib 会从内部模型重建 XML，存在丢失未建模字段的风险
 - 明文展示 30 秒后自动重新掩码（可配置）。
 - 生成器结果可一键填入或复制；不写日志、不进 URL。
 
+### 11.5 国际化（i18n）
+
+- 支持语言：`zh-CN`（简体中文）与 `en-US`（English）；不引入 i18n 依赖，使用轻量自研模块 `web/src/i18n.ts`。
+- 文案字典：扁平的 `MessageKey → string` 映射，中文为键集合定义（`as const` 推导 key 类型），英文使用 `Record<MessageKey, string>` 在编译期保证 key 完整；`t(key, params)` 支持 `{name}` 占位符插值。
+- 语言判定：优先 `localStorage["locale"]`（用户在设置页显式选择的值）；否则读浏览器 `navigator.language`，以 `zh` 开头用简体中文，其余语言一律回退英文。
+- 运行期切换：设置页「语言 / Language」下拉调用 `setLocale()`，`locale` 为 Vue `ref`，界面文案即时重渲染，无需刷新；同时更新 `<html lang>` 与 `document.title`。
+- 后端错误信息本地化：前端 `api/client.ts` 在所有请求（含 `apiRaw`、CSRF 刷新、退出锁定）附带 `Accept-Language: zh-CN|en-US`；后端最外层 `languageMiddleware` 解析 `Accept-Language`（zh* → zh-CN，en* → en-US，缺失/其他 → zh-CN 兼容旧行为）并包装 ResponseWriter，`writeError` / `writeErrorDetails` 按语言查 `errorMessagesEN`（中文文案为规范键，未命中回退中文）。
+- 数据字段（条目标题、备注等）保持 UTF-8 原样；时间显示使用当前 locale 的 `toLocaleString(locale)`。
+
 ## 12. 测试策略
 
 ### 12.1 单元测试

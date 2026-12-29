@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Group } from '../stores/vault'
+import { t } from '../i18n'
 
 defineOptions({ name: 'GroupNode' })
 
@@ -31,7 +32,7 @@ const displayName = computed(() => (props.readonly ? props.group.name.toLowerCas
         </svg>
         <span class="name">{{ displayName }}</span>
       </button>
-      <button v-if="!readonly" type="button" class="remove" title="删除分组" @click.stop="emit('remove', group.uuid)">
+      <button v-if="!readonly" type="button" class="remove" :title="t('vault.deleteGroupTitle')" @click.stop="emit('remove', group.uuid)">
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M6 6l12 12M18 6 6 18" />
         </svg>

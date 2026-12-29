@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { setCSRFToken, setTokenProvider } from '../api/client'
 import { setDialogApi, type DialogOptions } from '../dialog'
+import { setLocale } from '../i18n'
 import UnlockView from './UnlockView.vue'
 
 function contextResponse(csrf: string) {
@@ -50,6 +51,7 @@ function urlOf(arg: string | URL | Request): string {
 
 describe('UnlockView', () => {
   beforeEach(() => {
+    setLocale('zh-CN')
     setCSRFToken('')
     setTokenProvider(async () => '')
     vi.unstubAllGlobals()

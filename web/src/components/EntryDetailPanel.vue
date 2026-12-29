@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import type { EntryDetail } from '../stores/vault'
 import { copyWithAutoClear } from '../clipboard'
+import { t, locale } from '../i18n'
 import EntryForm from './EntryForm.vue'
 
 const props = defineProps<{ entry: EntryDetail; groups: { uuid: string; name: string }[] }>()
@@ -26,7 +27,7 @@ async function copyPassword() {
 
 function fmt(iso: string) {
   const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString()
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(locale.value)
 }
 
 function onSave(payload: Record<string, unknown>) {
@@ -47,47 +48,47 @@ function onSave(payload: Record<string, unknown>) {
 
       <div class="fields">
         <div class="field-row">
-          <span class="field-name">用户名</span>
-          <span class="field-value" :class="{ muted: !entry.username }">{{ entry.username || '未设置' }}</span>
+          <span class="field-name">{{ t('common.username') }}</span>
+          <span class="field-value" :class="{ muted: !entry.username }">{{ entry.username || t('common.notSet') }}</span>
         </div>
         <div class="field-row">
-          <span class="field-name">网址</span>
-          <span class="field-value" :class="{ muted: !entry.url }">{{ entry.url || '未设置' }}</span>
+          <span class="field-name">{{ t('common.url') }}</span>
+          <span class="field-value" :class="{ muted: !entry.url }">{{ entry.url || t('common.notSet') }}</span>
         </div>
         <div class="field-row">
-          <span class="field-name">密码</span>
+          <span class="field-name">{{ t('common.password') }}</span>
           <span class="field-value password">
-            <code class="password-text">{{ entry.password ? (revealed ? entry.password : '••••••••••••') : '未设置' }}</code>
+            <code class="password-text">{{ entry.password ? (revealed ? entry.password : '••••••••••••') : t('common.notSet') }}</code>
             <span v-if="entry.password" class="password-actions">
-              <button type="button" class="btn-sm" @click="revealed = !revealed">{{ revealed ? '隐藏' : '显示' }}</button>
-              <button type="button" class="btn-sm" @click="copyPassword">{{ copied ? '已复制' : '复制' }}</button>
+              <button type="button" class="btn-sm" @click="revealed = !revealed">{{ revealed ? t('common.hide') : t('common.show') }}</button>
+              <button type="button" class="btn-sm" @click="copyPassword">{{ copied ? t('common.copied') : t('common.copy') }}</button>
             </span>
           </span>
         </div>
         <div class="field-row">
-          <span class="field-name">备注</span>
-          <span class="field-value notes" :class="{ muted: !entry.notes }">{{ entry.notes || '未设置' }}</span>
+          <span class="field-name">{{ t('common.notes') }}</span>
+          <span class="field-value notes" :class="{ muted: !entry.notes }">{{ entry.notes || t('common.notSet') }}</span>
         </div>
       </div>
 
       <footer class="detail-foot">
         <div class="times">
-          <span v-if="entry.modifiedAt">修改于 {{ fmt(entry.modifiedAt) }}</span>
-          <span v-if="entry.createdAt">创建于 {{ fmt(entry.createdAt) }}</span>
+          <span v-if="entry.modifiedAt">{{ t('detail.modifiedAt', { time: fmt(entry.modifiedAt) }) }}</span>
+          <span v-if="entry.createdAt">{{ t('detail.createdAt', { time: fmt(entry.createdAt) }) }}</span>
         </div>
         <div class="actions">
-          <button type="button" class="btn-primary" @click="editing = true">编辑</button>
-          <button type="button" class="btn-danger" @click="emit('delete')">删除</button>
+          <button type="button" class="btn-primary" @click="editing = true">{{ t('common.edit') }}</button>
+          <button type="button" class="btn-danger" @click="emit('delete')">{{ t('common.delete') }}</button>
         </div>
       </footer>
     </template>
 
     <template v-else>
       <header class="detail-head">
-        <h2 class="detail-title">编辑条目</h2>
+        <h2 class="detail-title">{{ t('detail.editTitle') }}</h2>
       </header>
       <EntryForm :entry="entry" :groups="groups" @save="onSave" @delete="emit('delete')" />
-      <button type="button" class="btn-sm cancel" @click="editing = false">取消</button>
+      <button type="button" class="btn-sm cancel" @click="editing = false">{{ t('common.cancel') }}</button>
     </template>
   </section>
 </template>

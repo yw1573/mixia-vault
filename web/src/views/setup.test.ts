@@ -2,10 +2,12 @@ import { mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCSRFToken, setTokenProvider } from '../api/client'
+import { setLocale } from '../i18n'
 import SetupView from './SetupView.vue'
 
 describe('SetupView', () => {
   beforeEach(() => {
+    setLocale('zh-CN')
     setCSRFToken('')
     setTokenProvider(async () => '')
     // onMounted 预热 context.load 会调用 fetch，stub 掉避免真实请求
