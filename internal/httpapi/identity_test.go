@@ -7,7 +7,7 @@ import (
 )
 
 func TestIdentityRequiresLoopback(t *testing.T) {
-	h := identityMiddleware(false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := identityMiddleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, _ := userFromContext(r.Context())
 		writeJSON(w, 200, u)
 	}))
@@ -22,7 +22,7 @@ func TestIdentityRequiresLoopback(t *testing.T) {
 }
 
 func TestIdentityRejectsDuplicateHeaders(t *testing.T) {
-	h := identityMiddleware(false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := identityMiddleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
 	}))
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -37,7 +37,7 @@ func TestIdentityRejectsDuplicateHeaders(t *testing.T) {
 }
 
 func TestIdentityAcceptsLoopback(t *testing.T) {
-	h := identityMiddleware(false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := identityMiddleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, _ := userFromContext(r.Context())
 		writeJSON(w, 200, u)
 	}))
@@ -53,7 +53,7 @@ func TestIdentityAcceptsLoopback(t *testing.T) {
 }
 
 func TestIdentityHealthBypassesAuth(t *testing.T) {
-	h := identityMiddleware(false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := identityMiddleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
 	}))
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
@@ -65,39 +65,27 @@ func TestIdentityHealthBypassesAuth(t *testing.T) {
 	}
 }
 
-func TestIdentityDevDebugHeader(t *testing.T) {
-	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		u, found := userFromContext(r.Context())
-		if !found || u.ID != "dbg1" || u.Name != "bob" || u.Type != "admin" {
-			t.Fatalf("user = %+v found=%v", u, found)
-		}
-		w.WriteHeader(200)
-	})
-	for _, tc := range []struct {
-		name string
-		dev  bool
-		want int
-	}{
-		{"dev allows debug header", true, 200},
-		{"prod rejects debug header", false, http.StatusForbidden},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, "/", nil)
-			req.RemoteAddr = "127.0.0.1:1234"
-			req.Header.Set("X-Debug-User-ID", "dbg1")
-			req.Header.Set("Ugreen-User-Name", "bob")
-			req.Header.Set("Ugreen-User-Type", "admin")
-			rec := httptest.NewRecorder()
-			identityMiddleware(tc.dev)(ok).ServeHTTP(rec, req)
-			if rec.Code != tc.want {
-				t.Fatalf("status = %d, want %d", rec.Code, tc.want)
-			}
-		})
+// TestIdentityRejectsDebugHeader 断言不存在任何调试身份头后门：
+// 仅带 X-Debug-User-ID（即使来自回环）也必须被拒绝。
+func TestIdentityRejectsDebugHeader(t *testing.T) {
+	h := identityMiddleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("handler must not be reached")
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set("X-Debug-User-ID", "dbg1")
+	req.Header.Set("Ugreen-User-Name", "bob")
+	req.Header.Set("Ugreen-User-Type", "admin")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
 	}
+	assertErrorJSON(t, rec, "E_FORBIDDEN")
 }
 
 func TestIdentityRejectsEmptyID(t *testing.T) {
-	h := identityMiddleware(false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := identityMiddleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
 	}))
 	req := httptest.NewRequest(http.MethodGet, "/", nil)

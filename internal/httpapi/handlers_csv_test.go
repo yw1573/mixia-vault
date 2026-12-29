@@ -13,11 +13,11 @@ func doCSV(t *testing.T, h *testHTTP, path, body, userID, csrf string) *httptest
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, h.ts.URL+path, strings.NewReader(body))
 	req.RemoteAddr = "127.0.0.1:1234"
-	req.Header.Set("X-Debug-User-ID", userID)
+	req.Header.Set("Ugreen-User-ID", userID)
 	req.Header.Set("Content-Type", "text/csv; charset=utf-8")
 	if csrf != "" {
 		req.Header.Set("X-CSRF-Token", csrf)
-		req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
+		req.AddCookie(&http.Cookie{Name: csrfCookieName(userID), Value: csrf})
 	}
 	rec := httptest.NewRecorder()
 	h.ts.Config.Handler.ServeHTTP(rec, req)
