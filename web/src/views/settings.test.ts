@@ -134,6 +134,15 @@ describe('SettingsView CSV', () => {
 
   afterEach(() => setDialogApi(null))
 
+  it('shows the CSV plaintext warning inline in red parentheses next to the checkbox', async () => {
+    setLocale('zh-CN')
+    stubFetch(600)
+    const wrapper = mountView()
+    await vi.waitFor(() => expect(wrapper.find('.csv-warning').exists()).toBe(true))
+    expect(wrapper.find('.csv-warning').text()).toBe('（CSV 为未加密格式，包含密码时将导出明文，请妥善保管。）')
+    expect(wrapper.text()).not.toContain('CSV 为未加密格式，包含密码时将导出明文，请妥善保管。\n')
+  })
+
   it('exports CSV with includePassword=1 after confirmation', async () => {
     const fetchMock = stubFetch(600)
     const wrapper = mountView()

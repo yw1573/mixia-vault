@@ -315,14 +315,15 @@ async function lock() {
         <div class="divider"></div>
 
         <h3 class="csv-head">{{ t('settings.csvExport') }}</h3>
-        <div class="row">
+        <div class="row csv-export-row">
           <label class="check" for="csv-include-password">
             <input id="csv-include-password" v-model="includePassword" type="checkbox" data-testid="include-password" />
-            {{ t('settings.includePassword') }}
+            <span class="check-text">
+              {{ t('settings.includePassword') }}<span class="csv-warning">{{ t('settings.csvHint') }}</span>
+            </span>
           </label>
           <button type="button" data-testid="export-csv" @click="exportCSV">{{ t('settings.exportCsv') }}</button>
         </div>
-        <p class="hint csv-hint">{{ t('settings.csvHint') }}</p>
 
         <h3 class="csv-head">{{ t('settings.csvImport') }}</h3>
         <div class="row">
@@ -462,8 +463,24 @@ async function lock() {
   width: 260px;
 }
 
-.csv-hint {
-  margin-top: 8px;
+.csv-export-row .check {
+  flex: 1;
+  min-width: 0;
+  align-items: flex-start;
+  white-space: normal;
+}
+
+.csv-export-row .check input {
+  margin-top: 2px;
+}
+
+.check-text {
+  min-width: 0;
+}
+
+.csv-warning {
+  color: var(--danger);
+  font-size: 12px;
 }
 
 @media (max-width: 720px) {
