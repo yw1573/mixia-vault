@@ -535,8 +535,9 @@ gokeepasslib 会从内部模型重建 XML，存在丢失未建模字段的风险
 
 - 支持语言：`zh-CN`（简体中文）与 `en-US`（English）；不引入 i18n 依赖，使用轻量自研模块 `web/src/i18n.ts`。
 - 文案字典：扁平的 `MessageKey → string` 映射，中文为键集合定义（`as const` 推导 key 类型），英文使用 `Record<MessageKey, string>` 在编译期保证 key 完整；`t(key, params)` 支持 `{name}` 占位符插值。
-- 语言判定：优先 `localStorage["locale"]`（用户在设置页显式选择的值）；否则读浏览器 `navigator.language`，以 `zh` 开头用简体中文，其余语言一律回退英文。
-- 运行期切换：设置页「语言 / Language」下拉调用 `setLocale()`，`locale` 为 Vue `ref`，界面文案即时重渲染，无需刷新；同时更新 `<html lang>` 与 `document.title`。
+- 语言判定：用户显式选择（`localStorage["locale"]` 为 `zh-CN` / `en-US`）优先；未显式选择时（默认「跟随系统」，不写入 localStorage）以 UGOS 宿主回传的 NAS 系统语言为准——CloudWindow `ready` 动作返回的 `coreInfo.locale`，并监听 `ugos:locale-sync-parent` 事件；宿主语言不可用（纯浏览器/本地开发/E2E）时回退 `navigator.language`；`zh*` 用简体中文，其余语言一律回退英文。注意：PC 客户端中 `navigator.language` 是访问端电脑的语言，与 NAS 系统语言无关，因此不能作为宿主场景的主判据。
+- 运行期切换：设置页「语言 / Language」下拉提供「跟随系统 / 简体中文 / English」，调用 `setLocale()`，`locale` 为 Vue `ref`，界面文案即时重渲染，无需刷新；同时更新 `<html lang>` 与 `document.title`。选「跟随系统」会清除 localStorage 偏好。
+- 首屏时序：`main.ts` 在宿主内先尝试获取宿主语言（最多等待约 800ms）再挂载，避免先用访问端语言渲染再切换的闪烁；宿主语言晚到时仍可即时切换。
 - 后端错误信息本地化：前端 `api/client.ts` 在所有请求（含 `apiRaw`、CSRF 刷新、退出锁定）附带 `Accept-Language: zh-CN|en-US`；后端最外层 `languageMiddleware` 解析 `Accept-Language`（zh* → zh-CN，en* → en-US，缺失/其他 → zh-CN 兼容旧行为）并包装 ResponseWriter，`writeError` / `writeErrorDetails` 按语言查 `errorMessagesEN`（中文文案为规范键，未命中回退中文）。
 - 数据字段（条目标题、备注等）保持 UTF-8 原样；时间显示使用当前 locale 的 `toLocaleString(locale)`。
 

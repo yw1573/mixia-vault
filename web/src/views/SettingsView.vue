@@ -6,7 +6,7 @@ import { useContextStore } from '../stores/context'
 import { useVaultStore } from '../stores/vault'
 import { clearIfMatched } from '../clipboard'
 import { dialog } from '../dialog'
-import { t, locale, setLocale, LOCALES } from '../i18n'
+import { t, localeSetting, setLocale, LOCALES, type LocaleSetting } from '../i18n'
 
 function readCopySeconds(): number {
   try {
@@ -18,7 +18,7 @@ function readCopySeconds(): number {
 }
 
 function onLocaleChange(event: Event) {
-  setLocale((event.target as HTMLSelectElement).value as 'zh-CN' | 'en-US')
+  setLocale((event.target as HTMLSelectElement).value as LocaleSetting)
 }
 
 const router = useRouter()
@@ -250,8 +250,10 @@ async function lock() {
         <h2>{{ t('settings.languageSection') }}</h2>
         <div class="row">
           <label for="locale-select">{{ t('settings.languageLabel') }}</label>
-          <select id="locale-select" data-testid="locale-select" :value="locale" @change="onLocaleChange">
-            <option v-for="l in LOCALES" :key="l.value" :value="l.value">{{ l.label }}</option>
+          <select id="locale-select" data-testid="locale-select" :value="localeSetting" @change="onLocaleChange">
+            <option v-for="l in LOCALES" :key="l.value" :value="l.value">
+              {{ l.value === 'auto' ? t('settings.localeAuto') : l.label }}
+            </option>
           </select>
         </div>
         <p class="hint">{{ t('settings.languageHint') }}</p>
