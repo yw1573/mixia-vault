@@ -134,6 +134,15 @@ describe('SettingsView CSV', () => {
 
   afterEach(() => setDialogApi(null))
 
+  it('shows the CSV plaintext warning inline in red parentheses next to the checkbox', async () => {
+    setLocale('zh-CN')
+    stubFetch(600)
+    const wrapper = mountView()
+    await vi.waitFor(() => expect(wrapper.find('.csv-warning').exists()).toBe(true))
+    expect(wrapper.find('.csv-warning').text()).toBe('（CSV 为未加密格式，包含密码时将导出明文，请妥善保管。）')
+    expect(wrapper.text()).not.toContain('CSV 为未加密格式，包含密码时将导出明文，请妥善保管。\n')
+  })
+
   it('exports CSV with includePassword=1 after confirmation', async () => {
     const fetchMock = stubFetch(600)
     const wrapper = mountView()
@@ -194,6 +203,32 @@ describe('SettingsView CSV', () => {
     await vi.waitFor(() => {
       expect(wrapper.text()).toContain('已导入 2 条，跳过 1 条，失败 0 条，新建分组 1 个')
     })
+  })
+})
+
+describe('SettingsView clipboard', () => {
+  beforeEach(() => {
+    setLocale('zh-CN')
+    setCSRFToken('csrf-1')
+    setTokenProvider(async () => '')
+    vi.unstubAllGlobals()
+    stubFetch(600)
+  })
+
+  it('rejects out-of-range copy timeout and saves a valid value with feedback', async () => {
+    const wrapper = mountView()
+    await vi.waitFor(() => {
+      expect((wrapper.find('[data-testid="copy-seconds"]').element as HTMLInputElement).value).toBe('10')
+    })
+
+    await wrapper.find('[data-testid="copy-seconds"]').setValue(100)
+    await wrapper.find('[data-testid="save-copy-seconds"]').trigger('click')
+    expect(wrapper.text()).toContain('请输入 3 到 60 之间的整数')
+
+    await wrapper.find('[data-testid="copy-seconds"]').setValue(45)
+    await wrapper.find('[data-testid="save-copy-seconds"]').trigger('click')
+    expect(wrapper.text()).toContain('已保存')
+    expect(wrapper.text()).not.toContain('请输入 3 到 60 之间的整数')
   })
 })
 

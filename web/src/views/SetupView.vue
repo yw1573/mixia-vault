@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { useContextStore } from '../stores/context'
 import { t } from '../i18n'
+import FilePicker from '../components/FilePicker.vue'
 
 const router = useRouter()
 const context = useContextStore()
@@ -92,7 +93,7 @@ async function onFile(ev: Event) {
       <h2>{{ t('setup.importHeading') }}</h2>
       <div class="import-row">
         <label class="checkbox"><input v-model="replace" type="checkbox" /> {{ t('setup.replaceExisting') }}</label>
-        <input id="setup-import" data-testid="import" class="file-input" type="file" accept=".kdbx" :disabled="importing" @change="onFile" />
+        <FilePicker id="setup-import" testid="import" accept=".kdbx" :disabled="importing" @change="onFile" />
       </div>
       <p class="hint">{{ t('setup.importHint') }}</p>
     </div>

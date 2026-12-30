@@ -1,9 +1,12 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 export type Locale = 'zh-CN' | 'en-US'
+// 'auto' 表示跟随宿主（NAS 系统语言）；显式选择则固定为该语言
+export type LocaleSetting = Locale | 'auto'
 
 // 语言选项名称使用各自的本族语写法，不随当前界面语言变化
-export const LOCALES: { value: Locale; label: string }[] = [
+export const LOCALES: { value: LocaleSetting; label: string }[] = [
+  { value: 'auto', label: '跟随系统' },
   { value: 'zh-CN', label: '简体中文' },
   { value: 'en-US', label: 'English' },
 ]
@@ -33,6 +36,8 @@ const zh = {
   'common.notes': '备注',
   'common.notSet': '未设置',
   'common.locked': '密码库已锁定',
+  'common.chooseFile': '选择文件',
+  'common.noFileChosen': '未选择任何文件',
 
   'clipboard.unsupported': '当前环境不支持剪贴板',
 
@@ -101,6 +106,7 @@ const zh = {
   'settings.languageSection': '语言',
   'settings.languageLabel': '界面语言',
   'settings.languageHint': '切换后立即生效，无需刷新页面。',
+  'settings.localeAuto': '跟随系统',
   'settings.session': '会话',
   'settings.idleLabel': '空闲自动锁定秒数',
   'settings.idleHint': '范围 30–86400 秒，默认 120，修改后立即生效。',
@@ -109,6 +115,7 @@ const zh = {
   'settings.clipboard': '剪贴板',
   'settings.copySecondsLabel': '复制密码后自动清除秒数',
   'settings.copySecondsHint': '范围 3–60 秒。',
+  'settings.copySecondsInvalid': '请输入 3 到 60 之间的整数',
   'settings.backup': '备份',
   'settings.backupDesc': '导出当前密码库为加密的 .kdbx 文件，可用于离线保存或迁移。',
   'settings.exportBackup': '导出加密库备份',
@@ -116,7 +123,7 @@ const zh = {
   'settings.csvExport': 'CSV 导出',
   'settings.includePassword': '包含密码明文',
   'settings.exportCsv': '导出 CSV',
-  'settings.csvHint': 'CSV 为未加密格式，包含密码时将导出明文，请妥善保管。',
+  'settings.csvHint': '（CSV 为未加密格式，包含密码时将导出明文，请妥善保管。）',
   'settings.csvImport': 'CSV 导入',
   'settings.csvFile': 'CSV 文件',
   'settings.conflictStrategy': '冲突策略',
@@ -164,6 +171,8 @@ const en: Record<MessageKey, string> = {
   'common.notes': 'Notes',
   'common.notSet': 'Not set',
   'common.locked': 'Vault is locked',
+  'common.chooseFile': 'Choose File',
+  'common.noFileChosen': 'No file chosen',
 
   'clipboard.unsupported': 'Clipboard is not supported in this environment',
 
@@ -232,6 +241,7 @@ const en: Record<MessageKey, string> = {
   'settings.languageSection': 'Language',
   'settings.languageLabel': 'Interface language',
   'settings.languageHint': 'Takes effect immediately; no page reload needed.',
+  'settings.localeAuto': 'Follow system',
   'settings.session': 'Session',
   'settings.idleLabel': 'Idle auto-lock (seconds)',
   'settings.idleHint': 'Range 30–86400 seconds, default 120; takes effect immediately.',
@@ -240,6 +250,7 @@ const en: Record<MessageKey, string> = {
   'settings.clipboard': 'Clipboard',
   'settings.copySecondsLabel': 'Clear copied password after (seconds)',
   'settings.copySecondsHint': 'Range 3–60 seconds.',
+  'settings.copySecondsInvalid': 'Enter an integer between 3 and 60',
   'settings.backup': 'Backup',
   'settings.backupDesc': 'Export this vault as an encrypted .kdbx file for offline backup or migration.',
   'settings.exportBackup': 'Export encrypted backup',
@@ -247,7 +258,7 @@ const en: Record<MessageKey, string> = {
   'settings.csvExport': 'CSV Export',
   'settings.includePassword': 'Include plaintext passwords',
   'settings.exportCsv': 'Export CSV',
-  'settings.csvHint': 'CSV is unencrypted; plaintext passwords will be exported if included. Keep the file safe.',
+  'settings.csvHint': '(CSV is unencrypted; plaintext passwords will be exported if included. Keep the file safe.)',
   'settings.csvImport': 'CSV Import',
   'settings.csvFile': 'CSV file',
   'settings.conflictStrategy': 'Conflict strategy',
@@ -272,37 +283,81 @@ const en: Record<MessageKey, string> = {
 
 const dictionaries: Record<Locale, Record<MessageKey, string>> = { 'zh-CN': zh, 'en-US': en }
 
-function readStoredLocale(): string | null {
+function readStoredSetting(): LocaleSetting | null {
   try {
-    return localStorage.getItem(STORAGE_KEY)
+    const v = localStorage.getItem(STORAGE_KEY)
+    return v === 'zh-CN' || v === 'en-US' || v === 'auto' ? v : null
   } catch {
     return null
   }
 }
 
-// 优先使用用户显式选择的语言；否则跟随浏览器语言：中文（zh*）用简体中文，其余一律回退英语
-export function detectLocale(): Locale {
-  const saved = readStoredLocale()
-  if (saved === 'zh-CN' || saved === 'en-US') return saved
-  let lang = ''
-  try {
-    lang = (typeof navigator !== 'undefined' && navigator.language) || ''
-  } catch {
-    lang = ''
-  }
-  return lang.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
+// 宿主（NAS）系统语言，由 UGOS CloudWindow ready 动作回传；可能晚于首屏到达
+const hostLocale = ref<Locale | null>(null)
+
+// 用户偏好：显式选择固定语言；auto 表示跟随宿主（NAS）系统语言
+const setting = ref<LocaleSetting>(readStoredSetting() ?? 'auto')
+
+// 语言判定优先级：用户显式选择 > 宿主（NAS）系统语言 > 浏览器语言。
+// 浏览器语言在 PC 客户端场景下反映的是"访问端电脑"的语言，与 NAS 系统语言无关，
+// 因此宿主语言优先。不支持的语言一律回退英语（平台要求）。
+function mapLocale(raw: string): Locale {
+  const tag = raw.trim().toLowerCase().replace('_', '-')
+  if (tag.startsWith('zh')) return 'zh-CN'
+  return 'en-US'
 }
 
-export const locale = ref<Locale>(detectLocale())
-
-export function setLocale(next: Locale) {
-  locale.value = next
+function browserLocale(): Locale {
   try {
-    localStorage.setItem(STORAGE_KEY, next)
+    const lang = (typeof navigator !== 'undefined' && navigator.language) || ''
+    return mapLocale(lang)
+  } catch {
+    return 'en-US'
+  }
+}
+
+function resolveLocale(): Locale {
+  if (setting.value === 'zh-CN' || setting.value === 'en-US') return setting.value
+  if (hostLocale.value) return hostLocale.value
+  return browserLocale()
+}
+
+export function detectLocale(): Locale {
+  return resolveLocale()
+}
+
+export const locale = ref<Locale>(resolveLocale())
+
+// 当前语言偏好（auto 表示跟随系统），供设置页下拉框回显
+export const localeSetting = computed<LocaleSetting>(() => setting.value)
+
+export function setLocale(next: LocaleSetting) {
+  setting.value = next
+  try {
+    if (next === 'auto') localStorage.removeItem(STORAGE_KEY)
+    else localStorage.setItem(STORAGE_KEY, next)
   } catch {
     /* 存储不可用时仅在当前会话生效 */
   }
+  locale.value = resolveLocale()
   applyDocumentLang()
+}
+
+// setHostLocale 接收 UGOS 宿主回传的系统语言；仅在"跟随系统"偏好下改变界面语言。
+export function setHostLocale(raw: string) {
+  const next = mapLocale(raw)
+  if (hostLocale.value === next) return
+  hostLocale.value = next
+  if (setting.value === 'auto') {
+    locale.value = next
+    applyDocumentLang()
+  }
+}
+
+// clearHostLocale 清除已知的宿主语言（仅供测试与宿主不可用时回退到浏览器语言）。
+export function clearHostLocale() {
+  hostLocale.value = null
+  if (setting.value === 'auto') locale.value = resolveLocale()
 }
 
 export function t(key: MessageKey, params?: Record<string, string | number>): string {

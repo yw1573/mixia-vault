@@ -6,7 +6,8 @@ import { useContextStore } from '../stores/context'
 import { useVaultStore } from '../stores/vault'
 import { clearIfMatched } from '../clipboard'
 import { dialog } from '../dialog'
-import { t, locale, setLocale, LOCALES } from '../i18n'
+import { t, localeSetting, setLocale, LOCALES, type LocaleSetting } from '../i18n'
+import FilePicker from '../components/FilePicker.vue'
 
 function readCopySeconds(): number {
   try {
@@ -18,13 +19,15 @@ function readCopySeconds(): number {
 }
 
 function onLocaleChange(event: Event) {
-  setLocale((event.target as HTMLSelectElement).value as 'zh-CN' | 'en-US')
+  setLocale((event.target as HTMLSelectElement).value as LocaleSetting)
 }
 
 const router = useRouter()
 const context = useContextStore()
 const vault = useVaultStore()
 const copySeconds = ref(readCopySeconds())
+const copyError = ref('')
+const copySaved = ref('')
 const idleSeconds = ref(120)
 const idleError = ref('')
 const idleSaved = ref('')
@@ -102,13 +105,20 @@ function filenameFromDisposition(cd: string | null, fallback = 'vault.kdbx'): st
 }
 
 function saveCopySeconds() {
-  const n = Math.max(3, Math.min(60, copySeconds.value))
+  copyError.value = ''
+  copySaved.value = ''
+  const n = Number(copySeconds.value)
+  if (!Number.isInteger(n) || n < 3 || n > 60) {
+    copyError.value = t('settings.copySecondsInvalid')
+    return
+  }
   copySeconds.value = n
   try {
     localStorage.setItem('copySeconds', String(n))
   } catch {
     /* 存储不可用时仅当前会话生效 */
   }
+  copySaved.value = t('settings.saved')
 }
 
 async function exportVault() {
@@ -250,8 +260,10 @@ async function lock() {
         <h2>{{ t('settings.languageSection') }}</h2>
         <div class="row">
           <label for="locale-select">{{ t('settings.languageLabel') }}</label>
-          <select id="locale-select" data-testid="locale-select" :value="locale" @change="onLocaleChange">
-            <option v-for="l in LOCALES" :key="l.value" :value="l.value">{{ l.label }}</option>
+          <select id="locale-select" data-testid="locale-select" :value="localeSetting" @change="onLocaleChange">
+            <option v-for="l in LOCALES" :key="l.value" :value="l.value">
+              {{ l.value === 'auto' ? t('settings.localeAuto') : l.label }}
+            </option>
           </select>
         </div>
         <p class="hint">{{ t('settings.languageHint') }}</p>
@@ -280,9 +292,12 @@ async function lock() {
         <h2>{{ t('settings.clipboard') }}</h2>
         <div class="row">
           <label for="copy-seconds">{{ t('settings.copySecondsLabel') }}</label>
-          <input id="copy-seconds" v-model.number="copySeconds" type="number" min="3" max="60" @change="saveCopySeconds" />
+          <input id="copy-seconds" v-model.number="copySeconds" type="number" min="3" max="60" data-testid="copy-seconds" />
+          <button type="button" data-testid="save-copy-seconds" @click="saveCopySeconds">{{ t('common.save') }}</button>
         </div>
         <p class="hint">{{ t('settings.copySecondsHint') }}</p>
+        <p v-if="copyError" role="alert" class="error">{{ copyError }}</p>
+        <p v-if="copySaved" role="status" class="saved">{{ copySaved }}</p>
       </section>
 
       <section class="card section">
@@ -299,44 +314,51 @@ async function lock() {
 
         <div class="divider"></div>
 
-        <h3 class="csv-head">{{ t('settings.csvExport') }}</h3>
-        <div class="row">
-          <label class="check" for="csv-include-password">
-            <input id="csv-include-password" v-model="includePassword" type="checkbox" data-testid="include-password" />
-            {{ t('settings.includePassword') }}
-          </label>
-          <button type="button" data-testid="export-csv" @click="exportCSV">{{ t('settings.exportCsv') }}</button>
+        <div class="csv-block">
+          <h3 class="csv-head">{{ t('settings.csvExport') }}</h3>
+          <div class="csv-export-row">
+            <div class="csv-export-info">
+              <label class="check" for="csv-include-password">
+                <input id="csv-include-password" v-model="includePassword" type="checkbox" data-testid="include-password" />
+                <span>{{ t('settings.includePassword') }}</span>
+              </label>
+              <p class="csv-warning">{{ t('settings.csvHint') }}</p>
+            </div>
+            <button type="button" class="csv-export-btn" data-testid="export-csv" @click="exportCSV">{{ t('settings.exportCsv') }}</button>
+          </div>
         </div>
-        <p class="hint csv-hint">{{ t('settings.csvHint') }}</p>
 
-        <h3 class="csv-head">{{ t('settings.csvImport') }}</h3>
-        <div class="row">
-          <label for="csv-file">{{ t('settings.csvFile') }}</label>
-          <input id="csv-file" type="file" accept=".csv" data-testid="import-file" @change="onImportFileChange" />
+        <div class="csv-block">
+          <h3 class="csv-head">{{ t('settings.csvImport') }}</h3>
+          <div class="csv-import-rows">
+            <div class="row">
+              <label for="csv-file">{{ t('settings.csvFile') }}</label>
+              <FilePicker id="csv-file" testid="import-file" accept=".csv" @change="onImportFileChange" />
+            </div>
+            <div class="row">
+              <label for="csv-strategy">{{ t('settings.conflictStrategy') }}</label>
+              <select id="csv-strategy" v-model="importStrategy" data-testid="import-strategy">
+                <option value="skip">{{ t('settings.strategySkip') }}</option>
+                <option value="overwrite">{{ t('settings.strategyOverwrite') }}</option>
+                <option value="rename">{{ t('settings.strategyRename') }}</option>
+              </select>
+            </div>
+            <div class="row">
+              <label for="csv-group">{{ t('settings.targetGroup') }}</label>
+              <select id="csv-group" v-model="targetGroup" data-testid="import-group">
+                <option v-for="g in groupOptions" :key="g.uuid" :value="g.uuid">{{ groupLabel(g) }}</option>
+                <option v-if="!groupOptions.length" value="">{{ t('settings.rootGroup') }}</option>
+              </select>
+            </div>
+            <div class="csv-actions">
+              <button type="button" data-testid="import-csv" :disabled="importing" @click="importCSV">
+                {{ importing ? t('settings.importing') : t('settings.importBtn') }}
+              </button>
+            </div>
+          </div>
+          <p v-if="importResult" role="status" class="saved">{{ importResult }}</p>
+          <p v-if="importError" role="alert" class="error">{{ importError }}</p>
         </div>
-        <div class="row">
-          <label for="csv-strategy">{{ t('settings.conflictStrategy') }}</label>
-          <select id="csv-strategy" v-model="importStrategy" data-testid="import-strategy">
-            <option value="skip">{{ t('settings.strategySkip') }}</option>
-            <option value="overwrite">{{ t('settings.strategyOverwrite') }}</option>
-            <option value="rename">{{ t('settings.strategyRename') }}</option>
-          </select>
-        </div>
-        <div class="row">
-          <label for="csv-group">{{ t('settings.targetGroup') }}</label>
-          <select id="csv-group" v-model="targetGroup" data-testid="import-group">
-            <option v-for="g in groupOptions" :key="g.uuid" :value="g.uuid">{{ groupLabel(g) }}</option>
-            <option v-if="!groupOptions.length" value="">{{ t('settings.rootGroup') }}</option>
-          </select>
-        </div>
-        <div class="row">
-          <span></span>
-          <button type="button" data-testid="import-csv" :disabled="importing" @click="importCSV">
-            {{ importing ? t('settings.importing') : t('settings.importBtn') }}
-          </button>
-        </div>
-        <p v-if="importResult" role="status" class="saved">{{ importResult }}</p>
-        <p v-if="importError" role="alert" class="error">{{ importError }}</p>
       </section>
 
       <section class="card section danger-zone">
@@ -422,9 +444,15 @@ async function lock() {
 }
 
 .csv-head {
-  margin: 0 0 10px;
+  margin: 0 0 12px;
   font-size: 13px;
   font-weight: 600;
+}
+
+.csv-block + .csv-block {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
 }
 
 .row + .row {
@@ -442,17 +470,44 @@ async function lock() {
   height: auto;
 }
 
-.row input[type="file"],
+.row .file-picker,
 .row select {
   width: 260px;
 }
 
-.row input[type="file"] {
-  padding: 3px 9px;
+.csv-export-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
 }
 
-.csv-hint {
-  margin-top: 8px;
+.csv-export-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.csv-export-btn {
+  flex: none;
+}
+
+.csv-warning {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.csv-import-rows .row {
+  gap: 16px;
+}
+
+.csv-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
 }
 
 @media (max-width: 720px) {
@@ -470,7 +525,7 @@ async function lock() {
     white-space: nowrap;
   }
 
-  .row input[type="file"],
+  .row .file-picker,
   .row select {
     width: auto;
     flex: 1;

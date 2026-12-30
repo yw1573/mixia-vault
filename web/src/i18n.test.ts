@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest'
-import { detectLocale, locale, messages, setLocale, t } from './i18n'
+import { afterEach, describe, expect, it } from 'vitest'
+import { clearHostLocale, detectLocale, locale, messages, setHostLocale, setLocale, t } from './i18n'
 
 describe('i18n', () => {
+  afterEach(() => {
+    setLocale('auto')
+    clearHostLocale()
+  })
+
   it('has the same message keys in zh-CN and en-US', () => {
     const zhKeys = Object.keys(messages['zh-CN']).sort()
     const enKeys = Object.keys(messages['en-US']).sort()
@@ -28,11 +33,37 @@ describe('i18n', () => {
     expect(locale.value).toBe('zh-CN')
   })
 
-  it('detects locale: zh* → zh-CN, others → en-US', () => {
-    // jsdom 默认 navigator.language 为 en-US；且 localStorage 不可用时回退浏览器语言
-    expect(detectLocale()).toMatch(/^(zh-CN|en-US)$/)
+  it('宿主语言在"跟随系统"偏好下生效', () => {
+    setLocale('auto')
+    setHostLocale('en-US')
+    expect(locale.value).toBe('en-US')
+    expect(t('unlock.title')).toBe('Unlock Vault')
+
+    setHostLocale('zh-CN')
+    expect(locale.value).toBe('zh-CN')
+    expect(t('unlock.title')).toBe('解锁密码库')
+  })
+
+  it('用户显式选择优先于宿主语言', () => {
+    setHostLocale('en-US')
+    setLocale('zh-CN')
+    expect(locale.value).toBe('zh-CN')
+
+    setLocale('auto')
+    expect(locale.value).toBe('en-US')
+  })
+
+  it('不支持的语言回退英语', () => {
+    setLocale('auto')
+    setHostLocale('fr-FR')
+    expect(locale.value).toBe('en-US')
+  })
+
+  it('detectLocale: zh* → zh-CN, others → en-US', () => {
     const original = navigator.language
     try {
+      setLocale('auto')
+      clearHostLocale()
       Object.defineProperty(navigator, 'language', { value: 'zh-CN', configurable: true })
       expect(detectLocale()).toBe('zh-CN')
       Object.defineProperty(navigator, 'language', { value: 'fr-FR', configurable: true })
