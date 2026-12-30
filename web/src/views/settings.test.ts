@@ -197,6 +197,32 @@ describe('SettingsView CSV', () => {
   })
 })
 
+describe('SettingsView clipboard', () => {
+  beforeEach(() => {
+    setLocale('zh-CN')
+    setCSRFToken('csrf-1')
+    setTokenProvider(async () => '')
+    vi.unstubAllGlobals()
+    stubFetch(600)
+  })
+
+  it('rejects out-of-range copy timeout and saves a valid value with feedback', async () => {
+    const wrapper = mountView()
+    await vi.waitFor(() => {
+      expect((wrapper.find('[data-testid="copy-seconds"]').element as HTMLInputElement).value).toBe('10')
+    })
+
+    await wrapper.find('[data-testid="copy-seconds"]').setValue(100)
+    await wrapper.find('[data-testid="save-copy-seconds"]').trigger('click')
+    expect(wrapper.text()).toContain('请输入 3 到 60 之间的整数')
+
+    await wrapper.find('[data-testid="copy-seconds"]').setValue(45)
+    await wrapper.find('[data-testid="save-copy-seconds"]').trigger('click')
+    expect(wrapper.text()).toContain('已保存')
+    expect(wrapper.text()).not.toContain('请输入 3 到 60 之间的整数')
+  })
+})
+
 describe('SettingsView language', () => {
   beforeEach(() => {
     setLocale('zh-CN')

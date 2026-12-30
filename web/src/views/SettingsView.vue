@@ -26,6 +26,8 @@ const router = useRouter()
 const context = useContextStore()
 const vault = useVaultStore()
 const copySeconds = ref(readCopySeconds())
+const copyError = ref('')
+const copySaved = ref('')
 const idleSeconds = ref(120)
 const idleError = ref('')
 const idleSaved = ref('')
@@ -103,13 +105,20 @@ function filenameFromDisposition(cd: string | null, fallback = 'vault.kdbx'): st
 }
 
 function saveCopySeconds() {
-  const n = Math.max(3, Math.min(60, copySeconds.value))
+  copyError.value = ''
+  copySaved.value = ''
+  const n = Number(copySeconds.value)
+  if (!Number.isInteger(n) || n < 3 || n > 60) {
+    copyError.value = t('settings.copySecondsInvalid')
+    return
+  }
   copySeconds.value = n
   try {
     localStorage.setItem('copySeconds', String(n))
   } catch {
     /* 存储不可用时仅当前会话生效 */
   }
+  copySaved.value = t('settings.saved')
 }
 
 async function exportVault() {
@@ -283,9 +292,12 @@ async function lock() {
         <h2>{{ t('settings.clipboard') }}</h2>
         <div class="row">
           <label for="copy-seconds">{{ t('settings.copySecondsLabel') }}</label>
-          <input id="copy-seconds" v-model.number="copySeconds" type="number" min="3" max="60" @change="saveCopySeconds" />
+          <input id="copy-seconds" v-model.number="copySeconds" type="number" min="3" max="60" data-testid="copy-seconds" />
+          <button type="button" data-testid="save-copy-seconds" @click="saveCopySeconds">{{ t('common.save') }}</button>
         </div>
         <p class="hint">{{ t('settings.copySecondsHint') }}</p>
+        <p v-if="copyError" role="alert" class="error">{{ copyError }}</p>
+        <p v-if="copySaved" role="status" class="saved">{{ copySaved }}</p>
       </section>
 
       <section class="card section">
