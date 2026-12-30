@@ -314,45 +314,51 @@ async function lock() {
 
         <div class="divider"></div>
 
-        <h3 class="csv-head">{{ t('settings.csvExport') }}</h3>
-        <div class="row csv-export-row">
-          <label class="check" for="csv-include-password">
-            <input id="csv-include-password" v-model="includePassword" type="checkbox" data-testid="include-password" />
-            <span class="check-text">
-              {{ t('settings.includePassword') }}<span class="csv-warning">{{ t('settings.csvHint') }}</span>
-            </span>
-          </label>
-          <button type="button" data-testid="export-csv" @click="exportCSV">{{ t('settings.exportCsv') }}</button>
+        <div class="csv-block">
+          <h3 class="csv-head">{{ t('settings.csvExport') }}</h3>
+          <div class="csv-export-row">
+            <div class="csv-export-info">
+              <label class="check" for="csv-include-password">
+                <input id="csv-include-password" v-model="includePassword" type="checkbox" data-testid="include-password" />
+                <span>{{ t('settings.includePassword') }}</span>
+              </label>
+              <p class="csv-warning">{{ t('settings.csvHint') }}</p>
+            </div>
+            <button type="button" class="csv-export-btn" data-testid="export-csv" @click="exportCSV">{{ t('settings.exportCsv') }}</button>
+          </div>
         </div>
 
-        <h3 class="csv-head">{{ t('settings.csvImport') }}</h3>
-        <div class="row">
-          <label for="csv-file">{{ t('settings.csvFile') }}</label>
-          <FilePicker id="csv-file" testid="import-file" accept=".csv" @change="onImportFileChange" />
+        <div class="csv-block">
+          <h3 class="csv-head">{{ t('settings.csvImport') }}</h3>
+          <div class="csv-import-rows">
+            <div class="row">
+              <label for="csv-file">{{ t('settings.csvFile') }}</label>
+              <FilePicker id="csv-file" testid="import-file" accept=".csv" @change="onImportFileChange" />
+            </div>
+            <div class="row">
+              <label for="csv-strategy">{{ t('settings.conflictStrategy') }}</label>
+              <select id="csv-strategy" v-model="importStrategy" data-testid="import-strategy">
+                <option value="skip">{{ t('settings.strategySkip') }}</option>
+                <option value="overwrite">{{ t('settings.strategyOverwrite') }}</option>
+                <option value="rename">{{ t('settings.strategyRename') }}</option>
+              </select>
+            </div>
+            <div class="row">
+              <label for="csv-group">{{ t('settings.targetGroup') }}</label>
+              <select id="csv-group" v-model="targetGroup" data-testid="import-group">
+                <option v-for="g in groupOptions" :key="g.uuid" :value="g.uuid">{{ groupLabel(g) }}</option>
+                <option v-if="!groupOptions.length" value="">{{ t('settings.rootGroup') }}</option>
+              </select>
+            </div>
+            <div class="csv-actions">
+              <button type="button" data-testid="import-csv" :disabled="importing" @click="importCSV">
+                {{ importing ? t('settings.importing') : t('settings.importBtn') }}
+              </button>
+            </div>
+          </div>
+          <p v-if="importResult" role="status" class="saved">{{ importResult }}</p>
+          <p v-if="importError" role="alert" class="error">{{ importError }}</p>
         </div>
-        <div class="row">
-          <label for="csv-strategy">{{ t('settings.conflictStrategy') }}</label>
-          <select id="csv-strategy" v-model="importStrategy" data-testid="import-strategy">
-            <option value="skip">{{ t('settings.strategySkip') }}</option>
-            <option value="overwrite">{{ t('settings.strategyOverwrite') }}</option>
-            <option value="rename">{{ t('settings.strategyRename') }}</option>
-          </select>
-        </div>
-        <div class="row">
-          <label for="csv-group">{{ t('settings.targetGroup') }}</label>
-          <select id="csv-group" v-model="targetGroup" data-testid="import-group">
-            <option v-for="g in groupOptions" :key="g.uuid" :value="g.uuid">{{ groupLabel(g) }}</option>
-            <option v-if="!groupOptions.length" value="">{{ t('settings.rootGroup') }}</option>
-          </select>
-        </div>
-        <div class="row">
-          <span></span>
-          <button type="button" data-testid="import-csv" :disabled="importing" @click="importCSV">
-            {{ importing ? t('settings.importing') : t('settings.importBtn') }}
-          </button>
-        </div>
-        <p v-if="importResult" role="status" class="saved">{{ importResult }}</p>
-        <p v-if="importError" role="alert" class="error">{{ importError }}</p>
       </section>
 
       <section class="card section danger-zone">
@@ -438,9 +444,15 @@ async function lock() {
 }
 
 .csv-head {
-  margin: 0 0 10px;
+  margin: 0 0 12px;
   font-size: 13px;
   font-weight: 600;
+}
+
+.csv-block + .csv-block {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
 }
 
 .row + .row {
@@ -463,24 +475,39 @@ async function lock() {
   width: 260px;
 }
 
-.csv-export-row .check {
+.csv-export-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.csv-export-info {
   flex: 1;
   min-width: 0;
-  align-items: flex-start;
-  white-space: normal;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.csv-export-row .check input {
-  margin-top: 2px;
-}
-
-.check-text {
-  min-width: 0;
+.csv-export-btn {
+  flex: none;
 }
 
 .csv-warning {
+  margin: 0;
   color: var(--danger);
   font-size: 12px;
+  line-height: 1.5;
+}
+
+.csv-import-rows .row {
+  gap: 16px;
+}
+
+.csv-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
 }
 
 @media (max-width: 720px) {
