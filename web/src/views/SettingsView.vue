@@ -7,6 +7,7 @@ import { useVaultStore } from '../stores/vault'
 import { clearIfMatched } from '../clipboard'
 import { dialog } from '../dialog'
 import { t, localeSetting, setLocale, LOCALES, type LocaleSetting } from '../i18n'
+import FilePicker from '../components/FilePicker.vue'
 
 function readCopySeconds(): number {
   try {
@@ -314,7 +315,7 @@ async function lock() {
         <h3 class="csv-head">{{ t('settings.csvImport') }}</h3>
         <div class="row">
           <label for="csv-file">{{ t('settings.csvFile') }}</label>
-          <input id="csv-file" type="file" accept=".csv" data-testid="import-file" @change="onImportFileChange" />
+          <FilePicker id="csv-file" testid="import-file" accept=".csv" @change="onImportFileChange" />
         </div>
         <div class="row">
           <label for="csv-strategy">{{ t('settings.conflictStrategy') }}</label>
@@ -444,13 +445,9 @@ async function lock() {
   height: auto;
 }
 
-.row input[type="file"],
+.row .file-picker,
 .row select {
   width: 260px;
-}
-
-.row input[type="file"] {
-  padding: 3px 9px;
 }
 
 .csv-hint {
@@ -472,7 +469,7 @@ async function lock() {
     white-space: nowrap;
   }
 
-  .row input[type="file"],
+  .row .file-picker,
   .row select {
     width: auto;
     flex: 1;

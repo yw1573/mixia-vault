@@ -10,6 +10,10 @@ test('renders English UI by default and switches language at runtime', async ({ 
   await expect(page).toHaveURL(/#\/setup/)
   await expect(page.getByRole('heading', { name: 'Create Vault' })).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('lang', 'en-US')
+  // 文件选择控件文案同样本地化（不显示浏览器原生的“选择文件”）
+  await expect(page.getByText('Choose File')).toBeVisible()
+  await expect(page.getByText('No file chosen')).toBeVisible()
+  await expect(page.getByText('选择文件')).toHaveCount(0)
 
   await page.getByTestId('password').fill('correct horse battery staple')
   await page.getByTestId('confirm').fill('correct horse battery staple')

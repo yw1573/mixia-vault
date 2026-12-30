@@ -36,6 +36,8 @@ const zh = {
   'common.notes': '备注',
   'common.notSet': '未设置',
   'common.locked': '密码库已锁定',
+  'common.chooseFile': '选择文件',
+  'common.noFileChosen': '未选择任何文件',
 
   'clipboard.unsupported': '当前环境不支持剪贴板',
 
@@ -168,6 +170,8 @@ const en: Record<MessageKey, string> = {
   'common.notes': 'Notes',
   'common.notSet': 'Not set',
   'common.locked': 'Vault is locked',
+  'common.chooseFile': 'Choose File',
+  'common.noFileChosen': 'No file chosen',
 
   'clipboard.unsupported': 'Clipboard is not supported in this environment',
 
